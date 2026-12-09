@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { listConvos, resolveConvos, resumeCommand, searchConvos, transcript } from "../src/lib/convos.ts";
 import { pickTerminal } from "../src/lib/launch.ts";
+import { resolveClaude, runFinder } from "../src/lib/finder.ts";
 
 assert.equal(process.env.PATH, undefined, "run me under env -i");
 
@@ -50,5 +51,28 @@ const pending = searchConvos("raycast", { signal: ac.signal });
 ac.abort();
 await assert.rejects(pending, (e: Error) => e.name === "AbortError");
 console.log("ok cancelled search is quiet");
+
+
+// Ask Claude: a real, read-only claude -p run. Skip with CONVOS_SKIP_CLAUDE=1.
+if (!process.env.CONVOS_SKIP_CLAUDE && resolveClaude()) {
+  t0 = Date.now();
+  const steps: string[] = [];
+  const found = await runFinder("a session about the convos Raycast extension", {
+    model: "haiku",
+    onStep: (s) => steps.push(s),
+  });
+  assert.ok(steps.length > 0, "Claude ran no convos commands");
+  assert.ok(found.length > 0, "Claude found nothing");
+  const known = new Set(all.map((c) => c.id));
+  assert.ok(found.some((f) => known.has(f.id)), "Claude returned ids convos doesn't know");
+  console.log(`ok ask Claude: ${found.length} found after ${steps.length} steps in ${Date.now() - t0} ms`);
+  console.log(`   ${steps.join(" · ")}`);
+
+  const stop = new AbortController();
+  const running = runFinder("anything", { model: "haiku", signal: stop.signal });
+  setTimeout(() => stop.abort(), 300);
+  await assert.rejects(running, (e: Error) => e.name === "AbortError");
+  console.log("ok cancelled ask is quiet");
+}
 
 console.log("\nenv test passed");

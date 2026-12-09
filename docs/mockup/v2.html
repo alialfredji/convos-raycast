@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<!--
+  Brief: mockup of two new Convos features for Ali to approve before build.
+  1) Ask Claude to find a session (inside "Search AI Sessions").  2) "New AI Session": pick folder, pick how to start.
+  Precedence: the window copies Raycast's look (project style, same as v1 mockup). The page around it uses base-design.
+  Sample data: folder names and session titles are Ali's real ones from 9 Dec; Claude's reasons and log lines are sample.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<title>Convos v2: Ask Claude and New AI Session</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fafafa,#0a0a0a);--ink:light-dark(#171717,#ededed);--ink2:light-dark(#4d4d4d,#a1a1a1);--ink3:light-dark(#7d7d7d,#8a8a8a);
+  --line:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));--card:light-dark(#fff,#111);--accent:#006bff;
+  --w-bg:light-dark(#f7f7f8,#1e1e20);--w-ink:light-dark(#1c1c1e,#f2f2f3);--w-ink2:light-dark(#6e6e73,#9c9ca2);--w-line:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08));
+  --w-sel:light-dark(rgba(0,0,0,.07),rgba(255,255,255,.09));--w-bar:light-dark(#efeff1,#232326);--w-pop:light-dark(#fff,#2a2a2d);--kbd:light-dark(rgba(0,0,0,.07),rgba(255,255,255,.1));
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px Geist,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:960px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.03em;margin:0 0 6px}
+h2{font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.02em;margin:48px 0 12px}
+.lead{color:var(--ink2);margin:0 0 24px;font-size:15px;line-height:22px}
+.hint{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--ink3);font-size:13px;margin:14px 2px 0}
+kbd{font:500 11px/16px "Geist Mono",ui-monospace,monospace;padding:1px 5px;border-radius:5px;background:var(--kbd);color:inherit}
+code,.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--ink3);font-size:12px;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:500;white-space:nowrap}
+.muted{color:var(--ink2)}
+.decide{display:grid;gap:10px}
+.decide div{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:0 0 0 1px var(--line)}
+.decide b{display:block;font-weight:600;margin-bottom:2px}
+pre.flow{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:12px;padding:16px;overflow:auto;font:12.5px/19px "Geist Mono",monospace;color:var(--ink2);margin:0}
+ul.plain{margin:0;padding-left:18px}ul.plain li{margin:4px 0}
+
+.tabs{display:inline-flex;gap:4px;padding:4px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--line);margin:0 0 14px}
+.tabs button{border:0;background:none;color:var(--ink2);font:500 14px/20px Geist,system-ui,sans-serif;padding:10px 14px;border-radius:7px;cursor:pointer;min-height:40px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+
+/* Raycast window */
+.rc{width:100%;height:520px;background:var(--w-bg);color:var(--w-ink);border-radius:12px;overflow:hidden;position:relative;
+  box-shadow:0 0 0 1px var(--w-line),0 24px 60px -12px rgba(0,0,0,.35);display:flex;flex-direction:column;
+  font:13px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;outline:none}
+.rc-top{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;border-bottom:1px solid var(--w-line)}
+.rc-back{width:26px;height:26px;border-radius:7px;background:var(--kbd);display:none;place-items:center;color:var(--w-ink2);border:0;cursor:pointer}
+.rc.step2 .rc-back,.rc.found .rc-back{display:grid}
+.rc-top input{flex:1;background:none;border:0;outline:0;color:var(--w-ink);font:inherit;font-size:18px;line-height:24px;min-width:0}
+.rc-top input::placeholder{color:var(--w-ink2)}
+.rc-top select{appearance:none;background:var(--kbd);color:var(--w-ink);border:0;border-radius:7px;font:inherit;font-size:12.5px;padding:5px 26px 5px 10px;display:none;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:calc(100% - 13px) 12px,calc(100% - 9px) 12px;background-size:4px 4px;background-repeat:no-repeat;cursor:pointer}
+.rc.step2 #perm{display:block}.rc.step2 #chip{display:none}
+.chip{font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:6px;background:var(--kbd);color:var(--w-ink2);white-space:nowrap}
+.rc-body{flex:1;display:flex;min-height:0}
+.rc-list{width:42%;flex:none;overflow-y:auto;padding:6px 8px;border-right:1px solid var(--w-line)}
+.sec{font-size:11.5px;font-weight:600;color:var(--w-ink2);padding:10px 8px 4px}
+.row{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:8px;cursor:default}
+.row.sel{background:var(--w-sel)}
+.ico{width:20px;height:20px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+.row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{color:var(--w-ink2);font-size:12px;margin-left:6px}
+.row .a{color:var(--w-ink2);font-size:12px;flex:none}
+.star{color:#ff9f0a;font-size:12px;flex:none}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--w-line);border-top-color:var(--w-ink2);animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.rc-detail{flex:1;min-width:0;display:flex;flex-direction:column}
+.md{flex:1;overflow-y:auto;padding:16px 20px}
+.md h3{margin:0 0 10px;font-size:17px;line-height:22px;font-weight:600}
+.md p{margin:0 0 10px}
+.md .why{background:var(--w-sel);border-radius:8px;padding:8px 10px;margin:0 0 12px}
+.md pre{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:var(--kbd);font:12px/18px "Geist Mono",monospace;white-space:pre-wrap;word-break:break-all}
+.md .log{font:12px/20px "Geist Mono",monospace;color:var(--w-ink2)}
+.msg{margin:0 0 10px}.msg .who{font-size:11px;font-weight:600;color:var(--w-ink2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.msg p{margin:0}.msg.ai p{color:var(--w-ink2)}
+.meta{flex:none;border-top:1px solid var(--w-line);padding:8px 20px 10px;display:grid;grid-template-columns:110px 1fr;gap:5px 12px;font-size:12.5px}
+.meta dt{color:var(--w-ink2)}.meta dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc-bar{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;background:var(--w-bar);border-top:1px solid var(--w-line);font-size:12.5px}
+.rc-bar .brand{display:flex;align-items:center;gap:8px;color:var(--w-ink2);flex:1;min-width:0;white-space:nowrap;overflow:hidden}
+.rc-bar button{background:none;border:0;color:var(--w-ink);font:inherit;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.rc-bar button:hover{background:var(--w-sel)}
+.rc-bar .sep{width:1px;height:16px;background:var(--w-line)}
+.logo{width:18px;height:18px;border-radius:5px;background:#ff6363;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;flex:none}
+.pop{position:absolute;right:10px;bottom:46px;width:330px;background:var(--w-pop);border-radius:12px;box-shadow:0 0 0 1px var(--w-line),0 16px 40px rgba(0,0,0,.35);padding:6px;display:none}
+.rc.actions .pop{display:block}
+.pop .h{font-size:11.5px;font-weight:600;color:var(--w-ink2);padding:6px 8px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;cursor:default}
+.act span{flex:1}.act:hover,.act.sel{background:var(--w-sel)}
+.hud{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);background:var(--w-pop);box-shadow:0 0 0 1px var(--w-line),0 10px 30px rgba(0,0,0,.3);
+  padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+.hud.on{opacity:1}
+@media (max-width:720px){.rc{height:820px}.rc-bar{height:48px}.rc-bar button{min-height:40px}.rc-body{flex-direction:column}
+  .rc-list{width:100%;height:46%;border-right:0;border-bottom:1px solid var(--w-line)}.meta{grid-template-columns:90px 1fr}.rc-bar .brand span{display:none}.pop{width:calc(100% - 20px)}
+  table,tbody,tr,td{display:block}tr:first-child{display:none}td{border:0;padding:2px 0}tr{padding:10px 0;border-bottom:1px solid var(--line)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Convos v2</h1>
+  <p class="lead">Two new things. Ask Claude to find a session for you. Start a new session in any folder, any way you like, without opening Warp or the Claude app first.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabFind" aria-selected="true">1 · Ask Claude to find</button>
+    <button role="tab" id="tabNew" aria-selected="false">2 · New AI Session</button>
+  </div>
+
+  <div class="rc" id="rc" tabindex="-1" aria-label="Raycast mockup">
+    <div class="rc-top">
+      <button class="rc-back" id="back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <input id="q" autocomplete="off" spellcheck="false" aria-label="Search">
+      <span class="chip" id="chip"></span>
+      <select id="perm" aria-label="Permissions">
+        <option value="bypassPermissions">Skip all permissions</option>
+        <option value="auto">Auto: asks only for risky steps</option>
+        <option value="acceptEdits">Accept edits, ask for commands</option>
+        <option value="plan">Plan first, change nothing</option>
+        <option value="manual">Ask every time</option>
+      </select>
+    </div>
+    <div class="rc-body">
+      <div class="rc-list" id="list" role="listbox"></div>
+      <div class="rc-detail"><div class="md" id="md"></div><dl class="meta" id="meta"></dl></div>
+    </div>
+    <div class="rc-bar">
+      <div class="brand"><div class="logo">C</div><span id="crumb"></span></div>
+      <button id="primary"><span id="plabel"></span> <kbd>↵</kbd></button>
+      <div class="sep"></div>
+      <button id="openActions">Actions <kbd>⌘</kbd><kbd>K</kbd></button>
+    </div>
+    <div class="pop" id="pop"></div>
+    <div class="hud" id="hud"></div>
+  </div>
+  <div class="hint" id="hint"></div>
+
+  <h2>Settings you can change</h2>
+  <table>
+    <tr><th>Setting</th><th>Starts as</th><th>Where you change it</th></tr>
+    <tr><td>Launchers</td><td>The 6 ways shown in screen 2</td><td class="muted">One small file. <kbd>⌘K</kbd> → Edit Launchers opens it. Add, remove, rename, reorder.</td></tr>
+    <tr><td>Default way to start</td><td>Claude in Warp</td><td class="muted">Raycast preferences, or <kbd>⌘D</kbd> on any launcher</td></tr>
+    <tr><td>Default permissions</td><td>Skip all permissions</td><td class="muted">Raycast preferences. Change it per session with the menu at the top right of step 2, or <kbd>⌘P</kbd>.</td></tr>
+    <tr><td>Pinned folders</td><td>vibe-code, rms</td><td class="muted"><kbd>⌘⇧P</kbd> on any folder</td></tr>
+    <tr><td>Hidden folders</td><td>Temp folders, deleted folders</td><td class="muted"><kbd>⌘K</kbd> → Hide Folder</td></tr>
+    <tr><td>Terminal</td><td>Warp, else iTerm</td><td class="muted">Raycast preferences (already there)</td></tr>
+    <tr><td>Claude model for finding</td><td>Haiku (fast)</td><td class="muted">Raycast preferences: Haiku or Sonnet</td></tr>
+  </table>
+  <p class="muted" style="margin-top:14px">The launchers file, so you can see how simple it stays:</p>
+<pre class="flow">[
+  { "title": "Claude",                    "run": "claude",      "in": "warp" },
+  { "title": "Claude · IKEA Azure",       "run": "icc azure",   "in": "warp" },
+  { "title": "Claude · IKEA Copilot",     "run": "icc copilot", "in": "warp" },
+  { "title": "Code in the Claude app",    "in": "desktop-code"   },
+  { "title": "Cowork in the Claude app",  "in": "desktop-cowork" },
+  { "title": "New chat in the Claude app","in": "desktop-chat"   }
+]</pre>
+
+  <h2>How it works</h2>
+  <ul class="plain">
+    <li><b>Ask Claude</b> runs <code>claude -p</code> in the background with one tool allowed: <code>convos</code>, read-only. Claude searches your sessions and returns up to 8 with one line on why. Takes 10 to 20 seconds.</li>
+    <li><b>Terminal launchers</b> open a new Warp tab in the folder and type the command there. Your own zsh runs it, so <code>icc</code> and <code>ccskip</code> work as they do now. A first message is passed on: <code>icc azure "fix the build"</code>.</li>
+    <li><b>Claude app launchers</b> use the app's own links, found in its code: <code>claude://code/new?folder=…</code>, <code>claude://cowork/new?folder=…</code>, <code>claude://claude.ai/new?surface=chat</code>.</li>
+    <li><b>Permissions</b> are added to the command: <code>--permission-mode plan</code> and so on. Skip all is <code>ccskip</code> for plain Claude; <code>icc</code> already skips.</li>
+    <li><b>Folders:</b> type a path like <code>~/dev/ikea/</code> and it completes from your disk. A path that doesn't exist yet gets a "Create" row. Recent folders come from your sessions, newest first, with temp and deleted ones dropped.</li>
+  </ul>
+
+  <h2>Risks</h2>
+  <ul class="plain">
+    <li>The Claude app links aren't documented. An app update could change them.</li>
+    <li>The Code link can't set permissions. The Claude app uses its own permission setting, so the menu is greyed out for app launchers.</li>
+    <li><code>icc</code> always adds <code>--dangerously-skip-permissions</code>. On build I'll check whether a later <code>--permission-mode</code> wins. If not, <code>icc</code> needs a one-line change in your dotfiles, and I'll ask before touching it.</li>
+    <li>Ask Claude uses your normal Claude login (Max plan), not the IKEA one.</li>
+  </ul>
+
+  <h2>Decide before I build</h2>
+  <div class="decide">
+    <div><b>1. Names</b><span class="muted">My pick: rename "Search Conversations" to <b style="display:inline">Search AI Sessions</b>, with "Ask Claude" as the top row. Add <b style="display:inline">Find AI Session with Claude</b> for typing the question straight from Raycast's main bar. Add <b style="display:inline">New AI Session</b>. "Resume Last" stays.</span></div>
+    <div><b>2. Enter on a folder</b><span class="muted">My pick: show the list of ways to start, with the one you used last in that folder already selected. Enter twice is the quick path. <kbd>⌘↵</kbd> starts the default right away.</span></div>
+    <div><b>3. Anything missing from the launchers?</b><span class="muted">For example <code>icc codex</code>, Codex, or OpenCode. Easy to add now or later in the file.</span></div>
+  </div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const rc=$('rc'),q=$('q');
+const IC={new:{c:'#30a46c',l:'+'},type:{c:'#0a84ff',l:'›'},claude:{c:'#d97757',l:'C'},desk:{c:'#c96442',l:'D'},warp:{c:'#01a4ff',l:'W'},ask:{c:'#7c5cff',l:'✦'},dir:{c:'#8e8e93',l:'▤'},pin:{c:'#ff9f0a',l:'▤'},plus:{c:'#636366',l:'+'}};
+const ico=k=>`<span class="ico" style="background:${IC[k].c}">${IC[k].l}</span>`;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let tab='find',sel=0,rows=[],state='ask',actSel=0;
+
+/* ---------- screen 1: Ask Claude ---------- */
+const QUERY='the one where I moved jira tickets into the sprint plan';
+const INSTANT=[{title:'Moving tickets into sprint-plan.md',dir:'~/dev/ikea/rms-jira',when:'2 Dec'}];
+const FOUND=[
+ {title:'Moving tickets into sprint-plan.md',dir:'~/dev/ikea/rms-jira',when:'2 Dec',n:6,why:'You asked how to move the tickets into sprint plans/lambda-cleanup/sprint-plan.md.',last:['if we move the tickets into the sprint plan, how would you do that?','I would group them by epic and add a table per sprint…']},
+ {title:'Lambda cleanup EPIC refinement follow-up',dir:'~/dev/ikea/rms-jira',when:'2 Dec',n:14,why:'Same day, same sprint plan. You refined the lambda cleanup epic that the tickets belong to.',last:['continue the refinement, split KPS-4338 in two','Done. KPS-4338 now covers…']},
+ {title:'Jira KPS project context setup',dir:'~/dev/ikea/rms-jira',when:'30 Nov',n:9,why:'Where the sprint plan folder was first set up.',last:['set up a context file for the KPS project','Created sprint plans/README.md…']}];
+const LOG=['convos search "sprint plan" → 6 sessions','convos search "jira tickets" → 9 sessions','reading the 4 best matches…'];
+
+function findRows(){
+  const v=q.value.trim();
+  if(state==='looking') return [{sec:'Claude is looking',html:`<span class="spin"></span><span class="t">Searching 786 sessions…</span>`,kind:'wait'}];
+  if(state==='found') return FOUND.map((f,i)=>({sec:i===0?'Claude found 3':null,html:`${ico('claude')}<span class="t">${esc(f.title)}</span><span class="a">${f.when}</span>`,kind:'found',f}));
+  const r=[];
+  if(v) r.push({sec:'Ask Claude',html:`${ico('ask')}<span class="t">Ask Claude: “${esc(v)}”</span>`,kind:'ask'});
+  const words=v.toLowerCase().split(/\s+/).filter(w=>w.length>3);
+  INSTANT.filter(s=>!v||words.some(w=>s.title.toLowerCase().includes(w))).forEach((s,i)=>r.push({sec:i===0?'Title matches':null,html:`${ico('claude')}<span class="t">${esc(s.title)}</span><span class="a">${s.when}</span>`,kind:'inst',f:FOUND[0]}));
+  return r;
+}
+function findDetail(r){
+  if(!r) return ['<p class="muted">Type what you remember.</p>',''];
+  if(r.kind==='ask') return [`<h3>Ask Claude to find it</h3><p>Claude reads your sessions with convos and picks the ones you mean, even when the words don't match a title.</p><p class="muted">About 15 seconds. Read-only: Claude can only search, not change anything.</p>`,
+    `<dt>Model</dt><dd>Haiku (change in preferences)</dd><dt>Looks at</dt><dd>786 sessions, script runs hidden</dd>`];
+  if(r.kind==='wait') return [`<h3>Looking…</h3><div class="log">${LOG.slice(0,logN).map(l=>'› '+esc(l)).join('<br>')}</div>`,''];
+  const f=r.f;
+  return [`<h3>${esc(f.title)}</h3><div class="why"><b>Why:</b> ${esc(f.why)}</div>
+    <div class="msg"><div class="who">You</div><p>${esc(f.last[0])}</p></div><div class="msg ai"><div class="who">Claude</div><p>${esc(f.last[1])}</p></div>`,
+    `<dt>Opens in</dt><dd>Warp</dd><dt>Folder</dt><dd>${f.dir}</dd><dt>Last active</dt><dd>${f.when} · ${f.n} messages</dd>`];
+}
+let logN=0,timer;
+function ask(){state='looking';logN=0;sel=0;render();clearInterval(timer);
+  timer=setInterval(()=>{logN++;if(logN>LOG.length){clearInterval(timer);state='found';rc.classList.add('found');sel=0;}render()},700)}
+
+/* ---------- screen 2: New AI Session ---------- */
+const FOLDERS=[
+ {p:'~/dev/vibe-code',pin:true,when:'22:00',n:154,last:'claude'},
+ {p:'~/dev/ikea/rms',pin:true,when:'13:00',n:45,last:'icc copilot'},
+ {p:'~/Obsidian/Default',when:'15:46',n:11,last:'claude'},
+ {p:'~/dev/ikea/rms-jira',when:'14:17',n:57,last:'icc azure'},
+ {p:'~/dev/vibe-code/ali-x-james-essay',when:'13:16',n:5,last:'Code in the Claude app'},
+ {p:'~/dev/ikea/rms-scripts',when:'3 Dec',n:4,last:'icc azure'}];
+const DISK=['~/dev/ikea/rms','~/dev/ikea/rms-jira','~/dev/ikea/rms-scripts','~/dev/ikea/cbf-infra','~/dev/projects/convos','~/dev/projects/convos-raycast','~/dev/vibe-code','~/Obsidian/Default'];
+const L=[
+ {t:'Claude',run:'claude',in:'warp',def:true},
+ {t:'Claude · IKEA Azure',run:'icc azure',in:'warp'},
+ {t:'Claude · IKEA Copilot',run:'icc copilot',in:'warp'},
+ {t:'Code in the Claude app',in:'desk',link:'code'},
+ {t:'Cowork in the Claude app',in:'desk',link:'cowork'},
+ {t:'New chat in the Claude app',in:'desk',link:'chat'}];
+let folder=null;
+function newRows(){
+  const v=q.value.trim().toLowerCase();
+  if(folder) return L.map((l,i)=>({sec:i===0?'Warp':i===3?'Claude app':null,kind:'launch',l,
+    html:`${ico(l.in==='warp'?'warp':'desk')}<span class="t">${esc(l.t)}${l.run?`<span class="s mono">${esc(runFor(l))}</span>`:''}</span>${l.def?'<span class="star" title="Default">★</span>':''}${(l.run||l.t)===folder.last?'<span class="a">last used</span>':''}`}));
+  const r=[];const raw=q.value.trim();
+  if(/^[~\/]/.test(raw)){
+    const hits=DISK.filter(d=>d.toLowerCase().startsWith(v)&&d.toLowerCase()!==v);
+    const exists=DISK.some(d=>d.toLowerCase()===v.replace(/\/$/,''));
+    const typed=[];
+    if(raw.length>2&&!raw.endsWith('/')) typed.push(exists?{sec:'Typed path',kind:'typed',x:{p:raw.replace(/\/$/,''),when:'never',n:0,last:'claude'},html:`${ico('type')}<span class="t">Start in ${esc(raw)}</span>`}
+      :{sec:'Typed path',kind:'typed',make:true,x:{p:raw,when:'new',n:0,last:'claude'},html:`${ico('new')}<span class="t">Create ${esc(raw)} and start there</span>`});
+    if(exists||!hits.length) r.push(...typed);
+    hits.slice(0,6).forEach((d,i)=>r.push({sec:i===0?'On disk':null,kind:'dir',x:FOLDERS.find(x=>x.p===d)||{p:d,when:'never',n:0,last:'claude'},html:`${ico('dir')}<span class="t">${esc(d)}</span><span class="a">tab to complete</span>`}));
+    if(!exists&&hits.length&&typed.length){typed[0].sec='Or';r.push(...typed);}
+    return r;
+  }
+  if(!v){r.push({sec:'Start from',kind:'pick',html:`${ico('plus')}<span class="t">Choose Folder…</span><span class="a">⌘O</span>`});
+    r.push({kind:'create',html:`${ico('new')}<span class="t">New Folder…</span><span class="a">⌘N</span>`});}
+  const f=FOLDERS.filter(x=>!v||x.p.toLowerCase().includes(v));
+  f.filter(x=>x.pin).forEach((x,i)=>r.push({sec:i===0?'Pinned':null,kind:'dir',x,html:`${ico('pin')}<span class="t">${esc(x.p)}</span><span class="a">${x.when}</span>`}));
+  f.filter(x=>!x.pin).forEach((x,i)=>r.push({sec:i===0?'Recent':null,kind:'dir',x,html:`${ico('dir')}<span class="t">${esc(x.p)}</span><span class="a">${x.when}</span>`}));
+  return r;
+}
+function runFor(l){const pm=$('perm').value;
+  return l.run==='claude'?(pm==='bypassPermissions'?'ccskip':`claude --permission-mode ${pm}`):(pm==='bypassPermissions'?l.run:`${l.run} --permission-mode ${pm}`)}
+function cmdFor(l){const m=q.value.trim();const dir=folder.p;
+  const run=runFor(l);
+  if(l.in==='warp') return {pre:`cd ${dir}\n${run}${m?` "${m.replace(/"/g,'\\"')}"`:''}`,where:'New Warp tab'};
+  const full=dir.replace('~','/Users/alialfredji');const qq=m?`&q=${encodeURIComponent(m)}`:'';
+  if(l.link==='code') return {pre:`claude://code/new?folder=${encodeURIComponent(full)}${qq}`,where:'Claude app, Code tab'};
+  if(l.link==='cowork') return {pre:`claude://cowork/new?folder=${encodeURIComponent(full)}${qq}`,where:'Claude app, Cowork'};
+  return {pre:`claude://claude.ai/new?surface=chat${qq}`,where:'Claude app, Chat (no folder)'};
+}
+function newDetail(r){
+  if(!r) return ['<p class="muted">No folder matches.</p>',''];
+  if(r.kind==='pick') return ['<h3>Choose a folder</h3><p>Opens the Mac folder picker.</p><p class="muted">Or type a path in the bar, like <code>~/dev/ikea/</code>. It completes from your disk.</p>',''];
+  if(r.kind==='create') return ['<h3>New folder</h3><p>Pick where it goes and give it a name. It is created, then you choose how to start in it.</p><p class="muted">Quicker: type the full new path in the bar, like <code>~/dev/projects/my-idea</code>.</p>',''];
+  if(r.kind==='typed') return [`<h3>${esc(r.x.p)}</h3><p>${r.make?'This folder doesn\'t exist yet. Enter creates it, then you choose how to start.':'Enter to choose how to start here.'}</p>`,''];
+  if(r.kind==='dir'){const x=r.x;return [`<h3>${esc(x.p.split('/').pop())}</h3><p class="muted">Press Enter to choose how to start. The way you used last here is picked for you.</p>`,
+    `<dt>Folder</dt><dd>${esc(x.p)}</dd><dt>Last used</dt><dd>${x.when}</dd><dt>Sessions</dt><dd>${x.n}</dd><dt>Started with</dt><dd>${esc(x.last)}</dd>`];}
+  const c=cmdFor(r.l);
+  const pl=$('perm').selectedOptions[0].text;
+  return [`<h3>${esc(r.l.t)}</h3><p class="muted">This runs:</p><pre>${esc(c.pre)}</pre><p class="muted">Type in the bar above to send a first message with it.</p>`,
+    `<dt>Opens in</dt><dd>${c.where}</dd><dt>Folder</dt><dd>${esc(folder.p)}</dd><dt>Permissions</dt><dd>${r.l.in==='warp'?esc(pl)+' (change top right, ⌘P)':'Set in the Claude app'}</dd>`];
+}
+
+/* ---------- shared ---------- */
+function render(){
+  rows=tab==='find'?findRows():newRows();
+  if(sel>=rows.length) sel=Math.max(0,rows.length-1);
+  $('list').innerHTML=rows.map((r,i)=>(r.sec?`<div class="sec">${r.sec}</div>`:'')+`<div class="row${i===sel?' sel':''}" data-i="${i}" role="option" aria-selected="${i===sel}">${r.html}</div>`).join('')||'<div class="sec">Nothing found</div>';
+  const [md,meta]=(tab==='find'?findDetail:newDetail)(rows[sel]);
+  $('md').innerHTML=md;$('meta').innerHTML=meta;$('meta').style.display=meta?'grid':'none';
+  const r=rows[sel];
+  $('plabel').textContent=!r?'':r.kind==='ask'?'Ask Claude':r.kind==='wait'?'Cancel':r.kind==='dir'?'Choose How to Start':r.kind==='pick'?'Choose Folder':r.kind==='create'?'New Folder':r.kind==='typed'?(r.make?'Create and Continue':'Choose How to Start'):r.kind==='launch'?(r.l.in==='warp'?'Start in Warp':'Open Claude App'):'Resume in Warp';
+  $('crumb').textContent=tab==='find'?'Search AI Sessions':folder?'New AI Session › '+folder.p.split('/').pop():'New AI Session';
+  $('chip').textContent=tab==='find'?(state==='found'?'Found by Claude':'All Tools'):folder?'Step 2 of 2':'Step 1 of 2';
+  $('perm').disabled=!!(r&&r.kind==='launch'&&r.l.in!=='warp');$('perm').style.opacity=$('perm').disabled?.45:1;
+  $('list').querySelector('.sel')?.scrollIntoView({block:'nearest'});
+}
+function hud(t){const h=$('hud');h.textContent=t;h.classList.add('on');clearTimeout(hud.t);hud.t=setTimeout(()=>h.classList.remove('on'),1900)}
+function enter(){const r=rows[sel];if(!r)return;closeActions();
+  if(r.kind==='ask') return ask();
+  if(r.kind==='wait'){clearInterval(timer);state='ask';render();return}
+  if(r.kind==='found'||r.kind==='inst') return hud('Resuming “'+r.f.title+'” in Warp');
+  if(r.kind==='pick') return hud('Mac folder picker opens');
+  if(r.kind==='create') return hud('Form: where and what name');
+  if(r.kind==='typed'&&r.make) hud('Created '+r.x.p);
+  if(r.kind==='dir'||r.kind==='typed'){folder=r.x;rc.classList.add('step2');q.value='';q.placeholder='First message (optional)…';$('perm').value='bypassPermissions';
+    sel=Math.max(0,L.findIndex(l=>(l.run||l.t)===folder.last));render();q.focus();return}
+  if(r.kind==='launch'){const c=cmdFor(r.l);hud(c.where+': '+c.pre.split('\n').pop());}
+}
+function back(){closeActions();
+  if(tab==='new'&&folder){const i=FOLDERS.indexOf(folder);folder=null;rc.classList.remove('step2');q.value='';q.placeholder='Pick a folder…';render();sel=rows.findIndex(r=>r.x===FOLDERS[i]);render();return}
+  if(tab==='find'&&state!=='ask'){clearInterval(timer);state='ask';rc.classList.remove('found');sel=0;render();}
+}
+function actionsFor(){const r=rows[sel];if(!r)return[];
+  if(tab==='find') return r.kind==='ask'?[['Ask Claude','↵'],['Ask with Sonnet (slower, smarter)','⌘ ↵'],['Search inside instead','⌘ F']]:
+    [['Resume in Warp','↵'],['Read Full Conversation','⌘ Y'],['Copy Resume Command','⌘ ⇧ C'],['Ask Claude again','⌘ R']];
+  if(r.kind==='launch') return [[r.l.in==='warp'?'Start in Warp':'Open Claude App','↵'],...(r.l.in==='warp'?[['Change Permissions…','⌘ P']]:[]),['Make this the default','⌘ D'],['Copy Command','⌘ ⇧ C'],['Edit Launchers…','⌘ ,']];
+  if(!r.x) return [[r.kind==='pick'?'Choose Folder':'New Folder','↵']];
+  return [['Choose How to Start','↵'],['Start with default (ccskip)','⌘ ↵'],[r.x?.pin?'Unpin Folder':'Pin Folder','⌘ ⇧ P'],['Hide Folder','⌃ X'],['Open in Finder','⌘ ⇧ F'],['Edit Launchers…','⌘ ,']];
+}
+function openActions(){const a=actionsFor();if(!a.length)return;actSel=0;rc.classList.add('actions');drawActions()}
+function drawActions(){const a=actionsFor();const r=rows[sel];
+  $('pop').innerHTML=`<div class="h">${esc(r.x?.p||r.f?.title||r.l?.t||'Actions')}</div>`+a.map((x,i)=>`<div class="act${i===actSel?' sel':''}" data-a="${i}"><span>${x[0]}</span><kbd>${x[1]}</kbd></div>`).join('')}
+function closeActions(){rc.classList.remove('actions')}
+function runAction(i){const a=actionsFor()[i];closeActions();if(!a)return;
+  if(i===0) return enter();
+  if(a[0].startsWith('Start with default')) return hud('New Warp tab: ccskip in '+rows[sel].x.p);
+  if(a[0].includes('Pin')){rows[sel].x.pin=!rows[sel].x.pin;render();return hud(rows[sel]?.x?.pin?'Pinned':'Unpinned')}
+  if(a[0].startsWith('Ask with Sonnet')) return ask();
+  if(a[0].startsWith('Change Permissions')){$('perm').focus();return}
+  hud(a[0])}
+function setTab(t){tab=t;$('tabFind').setAttribute('aria-selected',t==='find');$('tabNew').setAttribute('aria-selected',t==='new');
+  clearInterval(timer);state='ask';folder=null;rc.classList.remove('step2','found','actions');sel=0;
+  q.value=t==='find'?QUERY:'';q.placeholder=t==='find'?'Search AI sessions…':'Pick a folder…';
+  $('hint').innerHTML=t==='find'
+    ?'<span>Click the window, then:</span><span><kbd>↵</kbd> on “Ask Claude”</span><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> resume</span><span><kbd>⌘K</kbd> actions</span><span><kbd>esc</kbd> back</span>'
+    :'<span>Click the window, then:</span><span>type to filter, or type a path like ~/dev/</span><span><kbd>tab</kbd> complete</span><span><kbd>↵</kbd> pick folder</span><span>type a first message</span><span>permissions top right</span><span><kbd>↵</kbd> start</span><span><kbd>⌘K</kbd> actions</span><span><kbd>esc</kbd> back</span>';
+  render();q.focus()}
+
+$('tabFind').onclick=()=>setTab('find');$('tabNew').onclick=()=>setTab('new');
+$('back').onclick=back;$('primary').onclick=enter;$('openActions').onclick=()=>rc.classList.contains('actions')?closeActions():openActions();
+$('list').onclick=e=>{const r=e.target.closest('.row');if(!r)return;const i=+r.dataset.i;if(i===sel)enter();else{sel=i;render()}};
+$('pop').onclick=e=>{const a=e.target.closest('.act');if(a)runAction(+a.dataset.a)};
+q.oninput=()=>{if(tab==='find'&&state!=='ask'){clearInterval(timer);state='ask';rc.classList.remove('found')}if(!(tab==='new'&&folder))sel=0;render()};
+rc.addEventListener('keydown',e=>{
+  const open=rc.classList.contains('actions');
+  if(e.metaKey&&e.key.toLowerCase()==='k'){e.preventDefault();open?closeActions():openActions();return}
+  if(open){const n=actionsFor().length;
+    if(e.key==='ArrowDown'){e.preventDefault();actSel=(actSel+1)%n;drawActions()}
+    else if(e.key==='ArrowUp'){e.preventDefault();actSel=(actSel-1+n)%n;drawActions()}
+    else if(e.key==='Enter'){e.preventDefault();runAction(actSel)}
+    else if(e.key==='Escape'){e.preventDefault();closeActions()}
+    return}
+  if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(rows.length-1,sel+1);render()}
+  else if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);render()}
+  else if(e.key==='Enter'&&e.metaKey&&tab==='new'&&rows[sel]?.kind==='dir'){e.preventDefault();hud('New Warp tab: ccskip in '+rows[sel].x.p)}
+  else if(e.key==='Enter'){e.preventDefault();enter()}
+  else if(e.key==='Escape'){e.preventDefault();back()}
+  else if(e.key==='Tab'&&tab==='new'&&!folder&&rows[sel]?.kind==='dir'&&/^[~\/]/.test(q.value)){e.preventDefault();q.value=rows[sel].x.p+'/';sel=0;render()}
+  else if(e.metaKey&&e.key.toLowerCase()==='p'&&folder){e.preventDefault();$('perm').focus()}
+});
+$('perm').onchange=()=>{render();hud('Permissions: '+$('perm').selectedOptions[0].text)};
+rc.addEventListener('mousedown',e=>{if(!e.target.closest('button,input,select,.pop'))setTimeout(()=>q.focus())});
+setTab('find');
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import { Action, ActionPanel, Clipboard, Icon, Toast, showHUD, showToast, Keyboard } from "@raycast/api";
 import { showFailureToast } from "@raycast/utils";
 import { existsSync } from "node:fs";
+import type { ReactNode } from "react";
 import { resumeCommand } from "../lib/convos";
 import { primaryActionTitle, terminalLabel } from "../lib/format";
 import { appInstalled, openInDesktop, resumeInTerminal, resumeWhereStarted, type LaunchResult } from "../lib/launch";
@@ -26,6 +27,7 @@ export function ConvoActions(props: {
   onToggleInside?: () => void;
   onReload?: () => void;
   inDetail?: boolean;
+  extra?: ReactNode; // a section shown below them
 }) {
   const { convo: c } = props;
   const { terminal, convosPath } = prefs();
@@ -116,6 +118,7 @@ export function ConvoActions(props: {
           />
         )}
       </ActionPanel.Section>
+      {props.extra}
     </ActionPanel>
   );
 }
