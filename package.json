@@ -2,20 +2,72 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "convos",
   "title": "Convos",
-  "description": "Search every AI coding conversation (Claude Code, Claude desktop, Orca, OpenCode, omp, Copilot, Cursor, Codex), preview it, and reopen it where it started.",
+  "description": "Search every AI session (Claude Code, Claude desktop, Orca, OpenCode, omp, Copilot, Cursor, Codex), ask Claude to find one, reopen it where it started, or start a new one.",
   "icon": "icon.png",
   "author": "alialfredji",
-  "categories": ["Developer Tools", "Productivity"],
+  "categories": [
+    "Developer Tools",
+    "Productivity"
+  ],
   "license": "MIT",
-  "platforms": ["macOS"],
+  "platforms": [
+    "macOS"
+  ],
   "commands": [
     {
       "name": "search-conversations",
-      "title": "Search Conversations",
+      "title": "Search AI Sessions",
       "subtitle": "Convos",
-      "description": "Search your AI conversations, see the last messages, and press Enter to go back into one.",
+      "description": "Search your AI sessions, see the last messages, and press Enter to go back into one. Or describe one and ask Claude to find it.",
       "mode": "view",
-      "keywords": ["claude", "sessions", "history", "resume", "chats", "convos"]
+      "keywords": [
+        "ai sessions",
+        "chats",
+        "claude",
+        "conversations",
+        "convos",
+        "history",
+        "resume",
+        "sessions"
+      ]
+    },
+    {
+      "name": "find-with-claude",
+      "title": "Find AI Session with Claude",
+      "subtitle": "Convos",
+      "description": "Describe a session in plain words. Claude searches your sessions (read-only) and lists the best matches.",
+      "mode": "view",
+      "keywords": [
+        "ask",
+        "claude",
+        "find",
+        "sessions",
+        "convos"
+      ],
+      "arguments": [
+        {
+          "name": "question",
+          "placeholder": "What do you remember?",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "new-session",
+      "title": "New AI Session",
+      "subtitle": "Convos",
+      "description": "Pick a folder and start Claude there: in your terminal (claude, icc azure, icc copilot) or in the Claude app.",
+      "mode": "view",
+      "keywords": [
+        "start",
+        "claude",
+        "new",
+        "icc",
+        "cowork",
+        "code",
+        "chat"
+      ]
     },
     {
       "name": "resume-last",
@@ -23,7 +75,11 @@
       "subtitle": "Convos",
       "description": "Reopen your most recent AI conversation where it started.",
       "mode": "no-view",
-      "keywords": ["claude", "continue", "resume"]
+      "keywords": [
+        "claude",
+        "continue",
+        "resume"
+      ]
     }
   ],
   "preferences": [
@@ -35,10 +91,22 @@
       "required": false,
       "default": "auto",
       "data": [
-        { "title": "Auto (Warp, else iTerm)", "value": "auto" },
-        { "title": "Warp", "value": "warp" },
-        { "title": "iTerm", "value": "iterm" },
-        { "title": "Terminal", "value": "terminal" }
+        {
+          "title": "Auto (Warp, else iTerm)",
+          "value": "auto"
+        },
+        {
+          "title": "Warp",
+          "value": "warp"
+        },
+        {
+          "title": "iTerm",
+          "value": "iterm"
+        },
+        {
+          "title": "Terminal",
+          "value": "terminal"
+        }
       ]
     },
     {
@@ -57,6 +125,54 @@
       "type": "textfield",
       "required": false,
       "placeholder": "/opt/homebrew/bin/convos"
+    },
+    {
+      "name": "defaultPermission",
+      "title": "Default Permissions",
+      "description": "Permissions for new terminal sessions. Change it per session with ⌘P.",
+      "type": "dropdown",
+      "required": false,
+      "default": "bypassPermissions",
+      "data": [
+        {
+          "title": "Skip All Permissions",
+          "value": "bypassPermissions"
+        },
+        {
+          "title": "Auto: Asks Only for Risky Steps",
+          "value": "auto"
+        },
+        {
+          "title": "Accept Edits, Ask for Commands",
+          "value": "acceptEdits"
+        },
+        {
+          "title": "Plan First, Change Nothing",
+          "value": "plan"
+        },
+        {
+          "title": "Ask Every Time",
+          "value": "default"
+        }
+      ]
+    },
+    {
+      "name": "finderModel",
+      "title": "Claude Model for Finding",
+      "description": "Model that searches your sessions when you ask Claude.",
+      "type": "dropdown",
+      "required": false,
+      "default": "haiku",
+      "data": [
+        {
+          "title": "Haiku (fast)",
+          "value": "haiku"
+        },
+        {
+          "title": "Sonnet (smarter)",
+          "value": "sonnet"
+        }
+      ]
     }
   ],
   "dependencies": {

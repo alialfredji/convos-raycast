@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnv, resumeCommand } from "./convos.ts";
 import { appleScriptString, shellQuote, terminalLabel, warpTabConfig } from "./format.ts";
+import { buildCommand, desktopLink, isDesktop, terminalFor, type Launcher, type PermissionMode } from "./launchers.ts";
 import type { Convo, TerminalApp } from "./types";
 
 function run(bin: string, args: string[], timeoutMs = 30_000): Promise<string> {
@@ -54,13 +55,20 @@ async function resumeShell(c: Convo, pref: string): Promise<string> {
   return argv.map((a, i) => (i === 0 || /^[\w./:=@%+-]+$/.test(a) ? a : shellQuote(a))).join(" ");
 }
 
-export async function runInTerminal(dir: string, command: string, app: TerminalApp): Promise<void> {
+// `config` names the Warp tab config file, so resume and new sessions don't clash.
+export async function runInTerminal(
+  dir: string,
+  command: string,
+  app: TerminalApp,
+  config: { file: string; name: string } = { file: "convos-resume", name: "Convos resume" },
+): Promise<void> {
   if (app === "warp") {
-    // A Warp Tab Config opens a new tab in the front window and runs commands.
+    // A Warp Tab Config opens a new tab in the front window and runs commands
+    // in your own shell, so aliases and functions (ccskip, icc) work.
     const folder = join(homedir(), ".warp", "tab_configs");
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "convos-resume.toml"), warpTabConfig(dir, command));
-    await openUrl("warp://tab_config/convos-resume");
+    writeFileSync(join(folder, `${config.file}.toml`), warpTabConfig(dir, command, config.name));
+    await openUrl(`warp://tab_config/${config.file}`);
     return;
   }
   if (app === "iterm") {
@@ -76,7 +84,8 @@ export async function runInTerminal(dir: string, command: string, app: TerminalA
   }
   // Terminal.app: a .command file opens in a new window, no Automation prompt.
   const file = join(tmpdir(), "convos-resume.command");
-  writeFileSync(file, `#!/bin/zsh -l\ncd ${shellQuote(dir)} || exit 1\nclear\n${command}\nexec $SHELL -l\n`);
+  // -i loads ~/.zshrc, so aliases and functions work here too.
+  writeFileSync(file, `#!/bin/zsh -il\ncd ${shellQuote(dir)} || exit 1\nclear\n${command}\nexec $SHELL -l\n`);
   chmodSync(file, 0o755);
   await openUrl(file, "Terminal");
 }
@@ -137,4 +146,23 @@ export async function resumeWhereStarted(c: Convo, terminal: TerminalApp, pref =
     default:
       return resumeInTerminal(c, terminal, pref);
   }
+}
+
+// New session: a terminal launcher types its command in the folder; a Claude app
+// launcher opens the app's own link.
+export async function startSession(
+  l: Launcher,
+  dir: string,
+  mode: PermissionMode,
+  message: string,
+  terminal: TerminalApp,
+): Promise<LaunchResult> {
+  if (isDesktop(l)) {
+    if (!appInstalled("claude")) throw new Error("The Claude app isn't installed in /Applications.");
+    await openUrl(desktopLink(l, dir, message));
+    return { message: `Opening ${l.title}` };
+  }
+  const app = terminalFor(l, terminal);
+  await runInTerminal(dir, buildCommand(l, mode, message), app, { file: "convos-new", name: "Convos new session" });
+  return { message: `Starting ${l.title} in ${terminalLabel(app)}` };
 }

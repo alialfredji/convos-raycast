@@ -2,40 +2,12 @@ import { Action, ActionPanel, Clipboard, Color, Icon, List, Toast, showToast } f
 import { useCachedPromise } from "@raycast/utils";
 import { useMemo, useRef, useState } from "react";
 import { ConvoActions } from "./components/actions";
-import { ConvosMissing, listConvos, searchConvos, transcript } from "./lib/convos";
-import {
-  SECTIONS,
-  fullTime,
-  isActive,
-  keywordsFor,
-  opensIn,
-  previewMarkdown,
-  sectionOf,
-  shortDir,
-  timeLabel,
-  toolLabel,
-} from "./lib/format";
-import { appPath } from "./lib/launch";
+import { FindView } from "./components/find-view";
+import { Preview, iconFor } from "./components/preview";
+import { ConvosMissing, listConvos, searchConvos } from "./lib/convos";
+import { SECTIONS, fullTime, isActive, keywordsFor, sectionOf, timeLabel, toolLabel } from "./lib/format";
 import { prefs } from "./lib/prefs";
-import type { Convo, Hit, TerminalApp } from "./lib/types";
-
-// The app icon of where Enter will take you.
-function iconFor(c: Convo, terminal: TerminalApp): List.Item.Props["icon"] {
-  switch (c.origin) {
-    case "desktop":
-      return { fileIcon: appPath("claude") };
-    case "orca":
-      return { fileIcon: appPath("orca") };
-    case "vscode":
-      return { fileIcon: appPath("vscode") };
-    case "automation":
-      return { source: Icon.Gear, tintColor: Color.SecondaryText };
-    default:
-      if (terminal === "warp") return { fileIcon: appPath("warp") };
-      if (terminal === "iterm") return { fileIcon: appPath("iterm") };
-      return { fileIcon: "/System/Applications/Utilities/Terminal.app" };
-  }
-}
+import type { Convo, Hit } from "./lib/types";
 
 // Dropdown filter: "all", "tool:<name>" or "origin:<where>".
 function matchesFilter(c: Convo, filter: string): boolean {
@@ -63,36 +35,6 @@ function FilterDropdown(props: { convos: Convo[]; onChange: (v: string) => void 
         ))}
       </List.Dropdown.Section>
     </List.Dropdown>
-  );
-}
-
-function Preview(props: { convo: Convo; selected: boolean; snippet?: string; terminal: TerminalApp; pref: string }) {
-  const { convo: c } = props;
-  // Only the highlighted row loads its messages. Moving on cancels the old load.
-  const abortable = useRef<AbortController>(null);
-  const { data } = useCachedPromise(
-    (id: string) => transcript(id, { tail: 60, pref: props.pref, signal: abortable.current?.signal }),
-    [c.id],
-    { execute: props.selected, keepPreviousData: false, abortable },
-  );
-  return (
-    <List.Item.Detail
-      markdown={previewMarkdown(c, props.selected ? data : undefined, props.snippet)}
-      metadata={
-        <List.Item.Detail.Metadata>
-          <List.Item.Detail.Metadata.TagList title="Opens In">
-            <List.Item.Detail.Metadata.TagList.Item
-              text={opensIn(c, props.terminal) + (isActive(c) ? " · active now" : "")}
-              color={isActive(c) ? Color.Green : undefined}
-            />
-          </List.Item.Detail.Metadata.TagList>
-          <List.Item.Detail.Metadata.Label title="Tool" text={toolLabel(c.tool)} />
-          <List.Item.Detail.Metadata.Label title="Folder" text={shortDir(c.dir)} />
-          <List.Item.Detail.Metadata.Label title="Last Active" text={`${fullTime(c.end)} · ${c.msgCount} messages`} />
-          <List.Item.Detail.Metadata.Label title="Session" text={c.id} />
-        </List.Item.Detail.Metadata>
-      }
-    />
   );
 }
 
@@ -152,6 +94,35 @@ export default function Command() {
     setSelectedId(null);
   };
 
+  // Ask Claude to find it by meaning. Opens with what's typed so far.
+  const askAction = (
+    <Action.Push
+      title="Ask Claude to Find It"
+      icon={Icon.Stars}
+      shortcut={{ modifiers: ["cmd"], key: "j" }}
+      target={<FindView query={query.trim()} />}
+    />
+  );
+  const askRow = query.trim() ? (
+    <List.Section title="Ask Claude">
+      <List.Item
+        id="__ask"
+        icon={{ source: Icon.Stars, tintColor: Color.Purple }}
+        title={`Ask Claude: “${query.trim()}”`}
+        subtitle="Finds sessions by meaning, about 15 s"
+        keywords={[query]}
+        detail={
+          <List.Item.Detail markdown="Claude searches your sessions with convos (read-only) and lists the best matches, each with a line on why it fits." />
+        }
+        actions={
+          <ActionPanel>
+            <Action.Push title="Ask Claude" icon={Icon.Stars} target={<FindView query={query.trim()} />} />
+          </ActionPanel>
+        }
+      />
+    </List.Section>
+  ) : null;
+
   const renderItem = (c: Convo | Hit) => (
     <List.Item
       key={c.id}
@@ -180,6 +151,7 @@ export default function Command() {
           inside={inside}
           onToggleInside={toggleInside}
           onReload={() => (inside ? search.revalidate() : list.revalidate())}
+          extra={<ActionPanel.Section>{askAction}</ActionPanel.Section>}
         />
       }
     />
@@ -187,15 +159,15 @@ export default function Command() {
 
   return (
     <List
-      isShowingDetail={items.length > 0}
+      isShowingDetail={items.length > 0 || query.trim().length > 0}
       isLoading={list.isLoading || (inside && search.isLoading)}
       filtering={!inside}
       throttle={inside}
-      searchText={inside ? query : undefined}
-      onSearchTextChange={inside ? setQuery : undefined}
+      searchText={query}
+      onSearchTextChange={setQuery}
       onSelectionChange={setSelectedId}
-      navigationTitle={inside ? "Search Inside Conversations" : "Search Conversations"}
-      searchBarPlaceholder={inside ? "Search inside every conversation…" : "Search conversations…"}
+      navigationTitle={inside ? "Search Inside AI Sessions" : "Search AI Sessions"}
+      searchBarPlaceholder={inside ? "Search inside every session…" : "Search AI sessions, or describe one for Claude…"}
       searchBarAccessory={<FilterDropdown convos={convos} onChange={setFilter} />}
     >
       {missing ? (
@@ -226,10 +198,12 @@ export default function Command() {
                 shortcut={{ modifiers: ["cmd"], key: "f" }}
                 onAction={toggleInside}
               />
+              {askAction}
             </ActionPanel>
           }
         />
       )}
+      {askRow}
       {inside ? (
         <List.Section title="Matches" subtitle={String(items.length)}>
           {items.map(renderItem)}

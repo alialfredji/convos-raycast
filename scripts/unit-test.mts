@@ -16,6 +16,19 @@ import {
   warpTabConfig,
 } from "../src/lib/format.ts";
 import type { Convo, Turn } from "../src/lib/types.ts";
+import {
+  DEFAULT_LAUNCHERS,
+  NO_SKIP_SETTINGS,
+  buildCommand,
+  desktopLink,
+  parseLaunchers,
+  type Launcher,
+} from "../src/lib/launchers.ts";
+import { isTempDir, pathQuery, recentDirs, tildify } from "../src/lib/folders.ts";
+import { parseFinderLine, stepLabel } from "../src/lib/finder.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -133,6 +146,140 @@ t("error summary skips bun source dump", () => {
   assert.equal(errorSummary(bun), "SQLiteError: database is locked");
   assert.equal(errorSummary("Session not found in index.\n"), "Session not found in index.");
   assert.equal(errorSummary("", "Command failed"), "Command failed");
+});
+
+
+// ── new sessions ────────────────────────────────────────────────────────────
+const launchers = parseLaunchers(JSON.stringify(DEFAULT_LAUNCHERS)).launchers;
+const byTitle = (t: string) => launchers.find((l) => l.title === t) as Launcher;
+
+t("default launchers parse", () => {
+  assert.equal(launchers.length, 6);
+  assert.deepEqual(
+    launchers.map((l) => l.id),
+    [
+      "claude",
+      "claude-ikea-azure",
+      "claude-ikea-copilot",
+      "code-in-the-claude-app",
+      "cowork-in-the-claude-app",
+      "new-chat-in-the-claude-app",
+    ],
+  );
+});
+
+t("bad launcher entries are reported, not fatal", () => {
+  const r = parseLaunchers(
+    JSON.stringify([{ title: "A", run: "a" }, { run: "x" }, { title: "B", in: "moon" }, { title: "C" }, { title: "A", run: "b" }]),
+  );
+  assert.deepEqual(
+    r.launchers.map((l) => l.id),
+    ["a", "a-2"],
+  );
+  assert.equal(r.problems.length, 3);
+  assert.match(parseLaunchers("{oops").problems[0], /not valid JSON/);
+});
+
+t("commands follow the permission choice", () => {
+  const claude = byTitle("Claude");
+  const azure = byTitle("Claude · IKEA Azure");
+  assert.equal(buildCommand(claude, "bypassPermissions"), "ccskip");
+  assert.equal(buildCommand(claude, "plan"), "claude --permission-mode plan");
+  assert.equal(buildCommand(azure, "bypassPermissions"), "icc azure");
+  // icc always skips, so other modes switch skipping off for that session
+  assert.equal(
+    buildCommand(azure, "acceptEdits", "fix the build"),
+    `icc azure --settings '${NO_SKIP_SETTINGS}' --permission-mode acceptEdits 'fix the build'`,
+  );
+  assert.equal(buildCommand(claude, "default", "it's broken"), `claude --permission-mode default 'it'\\''s broken'`);
+  const plain: Launcher = { id: "x", title: "X", in: "terminal", run: "claude" };
+  assert.equal(buildCommand(plain, "bypassPermissions"), "claude --dangerously-skip-permissions");
+});
+
+t("Claude app links", () => {
+  assert.equal(
+    desktopLink(byTitle("Code in the Claude App"), "/Users/a/dev/my app", "fix it"),
+    "claude://code/new?folder=%2FUsers%2Fa%2Fdev%2Fmy%20app&q=fix%20it",
+  );
+  assert.equal(desktopLink(byTitle("Cowork in the Claude App"), "/x"), "claude://cowork/new?folder=%2Fx");
+  assert.equal(desktopLink(byTitle("New Chat in the Claude App"), "/x", "hi"), "claude://claude.ai/new?surface=chat&q=hi");
+});
+
+t("temp folders are dropped", () => {
+  assert.ok(isTempDir("/private/var/folders/x/T/abc"));
+  assert.ok(isTempDir("/private/tmp/claude-501/s"));
+  assert.ok(isTempDir("/tmp"));
+  assert.ok(!isTempDir("/Users/a/dev/tmpl"));
+  assert.ok(!isTempDir("/Users/a/tmp"));
+});
+
+t("recent folders: newest first, unique, filtered", () => {
+  const cs = [
+    convo({ dir: "/a", end: 1 }),
+    convo({ dir: "/b/", end: 3 }),
+    convo({ dir: "/a", end: 5 }),
+    convo({ dir: "/private/tmp/x", end: 9 }),
+    convo({ dir: "/gone", end: 8 }),
+    convo({ dir: "/pinned", end: 7 }),
+    convo({ dir: "/hidden", end: 6 }),
+  ];
+  const got = recentDirs(cs, { pinned: ["/pinned"], hidden: ["/hidden"], exists: (p) => p !== "/gone" });
+  assert.deepEqual(got, ["/a", "/b"]);
+});
+
+t("typed paths complete from disk", () => {
+  const home = mkdtempSync(join(tmpdir(), "convos-test-"));
+  try {
+    for (const d of ["dev/ikea/rms", "dev/ikea/rms-jira", "dev/ikea/Other", "dev/.hidden"]) {
+      mkdirSync(join(home, d), { recursive: true });
+    }
+    writeFileSync(join(home, "dev/ikea/rms-notes.txt"), "");
+    const q = pathQuery("~/dev/ikea/r", home)!;
+    assert.deepEqual(q.completions.map((p) => tildify(p, home)), ["~/dev/ikea/rms", "~/dev/ikea/rms-jira"]);
+    assert.equal(q.exists, false);
+    const exact = pathQuery("~/dev/ikea/rms", home)!;
+    assert.equal(exact.exists, true);
+    assert.deepEqual(exact.completions.map((p) => tildify(p, home)), ["~/dev/ikea/rms-jira"]);
+    assert.deepEqual(pathQuery("~/dev/", home)!.completions.map((p) => tildify(p, home)), ["~/dev/ikea"]);
+    assert.deepEqual(pathQuery("~/dev/.h", home)!.completions.map((p) => tildify(p, home)), ["~/dev/.hidden"]);
+    const fresh = pathQuery("~/dev/new-idea", home)!;
+    assert.equal(fresh.exists || fresh.blocked, false);
+    assert.equal(fresh.target, join(home, "dev/new-idea"));
+    assert.equal(pathQuery("~/dev/ikea/rms-notes.txt", home)!.blocked, true);
+    assert.equal(pathQuery("rms", home), null);
+    assert.equal(pathQuery("~bob/x", home), null);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// ── Ask Claude ──────────────────────────────────────────────────────────────
+t("finder steps read like the commands", () => {
+  assert.equal(stepLabel('convos search "jira sprint" --json --no-refresh --limit 15'), 'search "jira sprint"');
+  assert.equal(stepLabel("/opt/homebrew/bin/convos list --compact --since 30d --limit 100"), "list --since 30d");
+  assert.equal(stepLabel("convos show abc --format digest --transcript"), "show abc");
+});
+
+t("finder stream lines", () => {
+  const tool = JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "Bash", input: { command: 'convos search "x" --json' } }] },
+  });
+  assert.deepEqual(parseFinderLine(tool), { step: 'search "x"' });
+  const done = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    structured_output: { results: [{ id: "a", why: "w" }, { id: "", why: "no id" }, { why: "none" }] },
+  });
+  assert.deepEqual(parseFinderLine(done), { results: [{ id: "a", why: "w" }] });
+  const fromText = JSON.stringify({ type: "result", subtype: "success", result: '{"results":[{"id":"b","why":"v"}]}' });
+  assert.deepEqual(parseFinderLine(fromText), { results: [{ id: "b", why: "v" }] });
+  assert.deepEqual(parseFinderLine(JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true })), {
+    error: "error_max_turns",
+  });
+  assert.equal(parseFinderLine("not json"), null);
+  assert.equal(parseFinderLine(JSON.stringify({ type: "system" })), null);
 });
 
 console.log(`\n${n} tests passed`);

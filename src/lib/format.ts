@@ -242,10 +242,10 @@ export function appleScriptString(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-export function warpTabConfig(dir: string, command: string): string {
+export function warpTabConfig(dir: string, command: string, name = "Convos resume"): string {
   return [
-    `# Written by the Convos Raycast extension each time it reopens a session.`,
-    `name = "Convos resume"`,
+    `# Written by the Convos Raycast extension each time it opens a session.`,
+    `name = ${tomlString(name)}`,
     ``,
     `[[panes]]`,
     `id = "main"`,
