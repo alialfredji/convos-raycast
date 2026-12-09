@@ -1,6 +1,6 @@
 # Convos for Raycast: plan
 
-Status: Phase 1 built and installed 9 Dec 2026, plus ⌘F full-text search and ⌘Y full view. Not built yet: terminal-recording hook, claude.ai chats (skipped).
+Status: Phase 1 built and installed 9 Dec 2026, plus ⌘F full-text search and ⌘Y full view. convos 0.6.0 released to Homebrew the same day (fixes "database is locked" when Raycast runs several calls at once). Not built yet: terminal-recording hook, claude.ai chats (skipped).
 Mockup: `docs/mockup/index.html` (also published as a private Claude artifact).
 
 ## Goal

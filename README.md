@@ -34,6 +34,15 @@ A thin UI over the [convos](https://github.com/alialfredji/convos) CLI (needs co
 
 Warp: each resume rewrites `~/.warp/tab_configs/convos-resume.toml` and opens `warp://tab_config/convos-resume`. That file also shows in Warp's `+` menu.
 
+## Install
+
+```bash
+brew install alialfredji/tap/convos   # or: brew upgrade alialfredji/tap/convos (needs 0.6.0+)
+git clone git@github.com:alialfredji/convos-raycast.git ~/dev/projects/convos-raycast
+cd ~/dev/projects/convos-raycast
+npm install && npm run install:local
+```
+
 ## Develop
 
 ```bash
