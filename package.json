@@ -1,0 +1,84 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "convos",
+  "title": "Convos",
+  "description": "Search every AI coding conversation (Claude Code, Claude desktop, Orca, OpenCode, omp, Copilot, Cursor, Codex), preview it, and reopen it where it started.",
+  "icon": "icon.png",
+  "author": "alialfredji",
+  "categories": ["Developer Tools", "Productivity"],
+  "license": "MIT",
+  "platforms": ["macOS"],
+  "commands": [
+    {
+      "name": "search-conversations",
+      "title": "Search Conversations",
+      "subtitle": "Convos",
+      "description": "Search your AI conversations, see the last messages, and press Enter to go back into one.",
+      "mode": "view",
+      "keywords": ["claude", "sessions", "history", "resume", "chats", "convos"]
+    },
+    {
+      "name": "resume-last",
+      "title": "Resume Last Conversation",
+      "subtitle": "Convos",
+      "description": "Reopen your most recent AI conversation where it started.",
+      "mode": "no-view",
+      "keywords": ["claude", "continue", "resume"]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "terminal",
+      "title": "Terminal",
+      "description": "Where terminal sessions reopen. Auto uses Warp, then iTerm, then Terminal.",
+      "type": "dropdown",
+      "required": false,
+      "default": "auto",
+      "data": [
+        { "title": "Auto (Warp, else iTerm)", "value": "auto" },
+        { "title": "Warp", "value": "warp" },
+        { "title": "iTerm", "value": "iterm" },
+        { "title": "Terminal", "value": "terminal" }
+      ]
+    },
+    {
+      "name": "showAutomation",
+      "title": "Script Runs",
+      "label": "Show script and eval runs (claude -p)",
+      "description": "Headless runs are hidden by default.",
+      "type": "checkbox",
+      "required": false,
+      "default": false
+    },
+    {
+      "name": "convosPath",
+      "title": "convos Path",
+      "description": "Leave empty to find it in ~/.local/bin or Homebrew. Needs convos 0.6 or newer.",
+      "type": "textfield",
+      "required": false,
+      "placeholder": "/opt/homebrew/bin/convos"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.13.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.1.1",
+    "@types/node": "^26.6.5",
+    "@types/react": "^19.3.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.5",
+    "react": "^19.3.1",
+    "typescript": "^5.4.5"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/unit-test.mts && env -i HOME=\"$HOME\" \"$(command -v node)\" scripts/env-test.mts",
+    "install:local": "ray build"
+  }
+}

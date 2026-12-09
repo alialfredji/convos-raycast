@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<!--
+  Brief: mockup of the "Convos" Raycast extension, for Ali to approve before build.
+  Precedence: the window copies Raycast's own look (project style). The page around it uses base-design.
+  Primary screen: Search Conversations list with preview. Primary action: Enter = resume where it started.
+  Secondary: Cmd+K action panel, Cmd+Y full conversation. Sample data: real session titles from 8-9 Dec; preview text is sample.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<title>Convos for Raycast</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fafafa,#0a0a0a);--ink:light-dark(#171717,#ededed);--ink2:light-dark(#4d4d4d,#a1a1a1);--ink3:light-dark(#7d7d7d,#8a8a8a);
+  --line:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));--card:light-dark(#fff,#111);--accent:#006bff;
+  /* Raycast window */
+  --w-bg:light-dark(#f7f7f8,#1e1e20);--w-ink:light-dark(#1c1c1e,#f2f2f3);--w-ink2:light-dark(#6e6e73,#9c9ca2);--w-line:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08));
+  --w-sel:light-dark(rgba(0,0,0,.07),rgba(255,255,255,.09));--w-bar:light-dark(#efeff1,#232326);--w-pop:light-dark(#fff,#2a2a2d);--kbd:light-dark(rgba(0,0,0,.07),rgba(255,255,255,.1));
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px Geist,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:960px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:32px;line-height:40px;font-weight:600;letter-spacing:-.03em;margin:0 0 6px}
+h2{font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.02em;margin:48px 0 12px}
+.lead{color:var(--ink2);margin:0 0 28px;font-size:15px;line-height:22px}
+.hint{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--ink3);font-size:13px;margin:14px 2px 0}
+kbd{font:500 11px/16px "Geist Mono",ui-monospace,monospace;padding:1px 5px;border-radius:5px;background:var(--kbd);color:inherit}
+code,.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--ink3);font-size:12px;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:500;white-space:nowrap}
+.muted{color:var(--ink2)}
+ul.steps{list-style:none;padding:0;margin:0}
+ul.steps li{padding:9px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+ul.steps li::before{content:"";flex:none;width:14px;height:14px;margin-top:3px;border-radius:4px;box-shadow:0 0 0 1.5px var(--ink3) inset}
+.phase{font-size:13px;color:var(--ink3);font-weight:500;margin:22px 0 2px}
+.decide{display:grid;gap:10px}
+.decide div{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:0 0 0 1px var(--line)}
+.decide b{display:block;font-weight:600;margin-bottom:2px}
+pre.flow{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:12px;padding:16px;overflow:auto;font:12.5px/19px "Geist Mono",monospace;color:var(--ink2)}
+
+/* ---------- Raycast window ---------- */
+.rc{width:100%;height:520px;background:var(--w-bg);color:var(--w-ink);border-radius:12px;overflow:hidden;position:relative;
+  box-shadow:0 0 0 1px var(--w-line),0 24px 60px -12px rgba(0,0,0,.35);display:flex;flex-direction:column;
+  font:13px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,sans-serif;outline:none}
+.rc-top{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;border-bottom:1px solid var(--w-line)}
+.rc-back{width:26px;height:26px;border-radius:7px;background:var(--kbd);display:none;place-items:center;color:var(--w-ink2);border:0;cursor:pointer}
+.rc.reading .rc-back{display:grid}
+.rc-top input{flex:1;background:none;border:0;outline:0;color:var(--w-ink);font:inherit;font-size:18px;line-height:24px;min-width:0}
+.rc-top input::placeholder{color:var(--w-ink2)}
+.rc-top select{appearance:none;background:var(--kbd);color:var(--w-ink);border:0;border-radius:7px;font:inherit;font-size:12.5px;padding:5px 26px 5px 10px;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:calc(100% - 13px) 12px,calc(100% - 9px) 12px;background-size:4px 4px;background-repeat:no-repeat;cursor:pointer}
+.mode{font-size:11px;font-weight:600;padding:3px 7px;border-radius:6px;background:rgba(0,107,255,.16);color:#3d8bff;display:none;white-space:nowrap}
+.rc.inside .mode{display:inline}
+.rc-body{flex:1;display:flex;min-height:0}
+.rc-list{width:40%;flex:none;overflow-y:auto;padding:6px 8px;border-right:1px solid var(--w-line)}
+.sec{font-size:11.5px;font-weight:600;color:var(--w-ink2);padding:10px 8px 4px}
+.row{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:8px;cursor:default}
+.row.sel{background:var(--w-sel)}
+.ico{width:20px;height:20px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+.row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .a{color:var(--w-ink2);font-size:12px;flex:none}
+.empty{padding:40px 16px;text-align:center;color:var(--w-ink2)}
+.rc-detail{flex:1;min-width:0;display:flex;flex-direction:column}
+.md{flex:1;overflow-y:auto;padding:16px 20px}
+.md h3{margin:0 0 12px;font-size:17px;line-height:22px;font-weight:600}
+.msg{margin:0 0 12px}
+.msg .who{font-size:11px;font-weight:600;color:var(--w-ink2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.msg p{margin:0;color:var(--w-ink)}
+.msg.me p{color:var(--w-ink)}
+.msg.ai p{color:var(--w-ink2)}
+mark{background:rgba(255,200,0,.35);color:inherit;border-radius:3px;padding:0 1px}
+.meta{flex:none;border-top:1px solid var(--w-line);padding:8px 20px 10px;display:grid;grid-template-columns:110px 1fr;gap:5px 12px;font-size:12.5px}
+.meta dt{color:var(--w-ink2)}.meta dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:#30d158;display:inline-block}
+.rc-bar{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;background:var(--w-bar);border-top:1px solid var(--w-line);font-size:12.5px}
+.rc-bar .brand{display:flex;align-items:center;gap:8px;color:var(--w-ink2);flex:1;min-width:0}
+.rc-bar button{background:none;border:0;color:var(--w-ink);font:inherit;display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;cursor:pointer}
+.rc-bar button:hover{background:var(--w-sel)}
+.rc-bar .sep{width:1px;height:16px;background:var(--w-line)}
+.logo{width:18px;height:18px;border-radius:5px;background:linear-gradient(#ff6363,#ff6363);display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700}
+.pop{position:absolute;right:10px;bottom:46px;width:340px;background:var(--w-pop);border-radius:12px;box-shadow:0 0 0 1px var(--w-line),0 16px 40px rgba(0,0,0,.35);padding:6px;display:none}
+.rc.actions .pop{display:block}
+.pop .h{font-size:11.5px;font-weight:600;color:var(--w-ink2);padding:6px 8px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;cursor:default}
+.act span{flex:1}.act:hover,.act.sel{background:var(--w-sel)}
+.act kbd{background:var(--kbd)}
+.hud{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);background:var(--w-pop);box-shadow:0 0 0 1px var(--w-line),0 10px 30px rgba(0,0,0,.3);
+  padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .15s;pointer-events:none;white-space:nowrap}
+.hud.on{opacity:1}
+.read{display:none;flex:1;overflow-y:auto;padding:18px 28px}
+.rc.reading .read{display:block}.rc.reading .rc-body{display:none}
+.read .msg{max-width:640px}
+@media (max-width:720px){.rc{height:820px}.rc-top select{font-size:16px}.rc-bar{height:48px}.rc-bar button{min-height:40px}
+  table,tbody,tr,td{display:block}tr:first-child{display:none}td{border:0;padding:2px 0}tr{padding:10px 0;border-bottom:1px solid var(--line)}.rc-body{flex-direction:column}.rc-list{width:100%;height:46%;border-right:0;border-bottom:1px solid var(--w-line)}
+  .meta{grid-template-columns:90px 1fr}.rc-bar .brand span{display:none}.pop{width:calc(100% - 20px)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Convos for Raycast</h1>
+  <p class="lead">Plan and clickable mockup. Search every AI conversation, preview it, press Enter to land back in it.</p>
+
+  <div class="rc" id="rc" tabindex="-1" aria-label="Raycast mockup">
+    <div class="rc-top">
+      <button class="rc-back" id="back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <input id="q" placeholder="Search conversations…" autocomplete="off" spellcheck="false" aria-label="Search">
+      <span class="mode">Inside</span>
+      <select id="tool" aria-label="Tool">
+        <option value="">All Tools</option><option>Claude Code</option><option>Claude Desktop</option><option>Orca</option>
+        <option>Cursor</option><option>OpenCode</option><option>omp</option><option>Copilot</option>
+      </select>
+    </div>
+    <div class="rc-body">
+      <div class="rc-list" id="list" role="listbox"></div>
+      <div class="rc-detail">
+        <div class="md" id="md"></div>
+        <dl class="meta" id="meta"></dl>
+      </div>
+    </div>
+    <div class="read" id="read"></div>
+    <div class="rc-bar">
+      <div class="brand"><div class="logo">C</div><span id="crumb">Search Conversations</span></div>
+      <button id="primary"><span id="plabel">Resume in Warp</span> <kbd>↵</kbd></button>
+      <div class="sep"></div>
+      <button id="openActions">Actions <kbd>⌘</kbd><kbd>K</kbd></button>
+    </div>
+    <div class="pop" id="pop"></div>
+    <div class="hud" id="hud"></div>
+  </div>
+  <div class="hint">
+    <span>Click the window, then:</span><span>type to search</span><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> resume</span>
+    <span><kbd>⌘K</kbd> actions</span><span><kbd>⌘Y</kbd> read all</span><span><kbd>⌘F</kbd> search inside</span><span><kbd>esc</kbd> back</span>
+  </div>
+  <p class="hint" style="margin-top:6px">Today and Yesterday titles are your real sessions. Older rows, the app each one opens in, and all message text are sample.</p>
+
+  <h2>Where Enter takes you</h2>
+  <table>
+    <tr><th>Started in</th><th>How we know</th><th>Enter does</th></tr>
+    <tr><td>Terminal</td><td class="muted">Claude Code saves <code>entrypoint: cli</code></td><td>Opens your terminal in the folder, runs <code>claude --resume</code></td></tr>
+    <tr><td>Orca</td><td class="muted"><code>entrypoint: orca</code></td><td>New Orca terminal in that folder with the resume command</td></tr>
+    <tr><td>Claude desktop, Code tab</td><td class="muted">Desktop app's session files</td><td>Opens it in the desktop app (<code>claude://code/…</code>)</td></tr>
+    <tr><td>VS Code</td><td class="muted"><code>entrypoint: claude-vscode</code></td><td>Opens the folder, then the session in the Claude panel</td></tr>
+    <tr><td>Cursor</td><td class="muted">convos Cursor source</td><td>Opens Cursor at the folder (no resume link exists)</td></tr>
+    <tr><td>OpenCode, omp, Copilot</td><td class="muted">convos sources</td><td>Terminal with that tool's resume command</td></tr>
+    <tr><td>Scripts and evals</td><td class="muted"><code>claude -p</code> runs, 1,018 of them</td><td>Hidden unless you turn them on</td></tr>
+  </table>
+  <p class="muted" style="margin-top:12px">Which terminal: session files don't say Warp vs Ghostty. Phase 2 adds a small hook that records it, so Enter reopens the exact app. Until then you pick one in preferences.</p>
+
+  <h2>How it's built</h2>
+<pre class="flow">Raycast extension  (TypeScript + @raycast/api)
+     │ runs
+     ▼
+convos CLI         (already yours: 1,804 sessions, 0.05 s from cache)
+     │ reads
+     ▼
+~/.claude/projects · Claude desktop files · OpenCode · omp · Cursor · Copilot · Codex</pre>
+  <p class="muted">One engine. The terminal picker and Raycast always agree. convos gets 4 small additions: an <code>origin</code> field, <code>search --json</code>, a short preview mode, and hiding script runs.</p>
+
+  <h2>Build steps</h2>
+  <div class="phase">Phase 1 · search, preview, resume</div>
+  <ul class="steps">
+    <li>convos: origin field, hide script runs, short preview. With tests.</li>
+    <li>Extension with preferences: terminal app, convos path, show script runs.</li>
+    <li>List with sections, tool filter, preview pane.</li>
+    <li>Enter resumes by origin: terminal, Orca, desktop app, VS Code, Cursor.</li>
+    <li>Copy command, copy ID, open folder.</li>
+  </ul>
+  <div class="phase">Phase 2 · search inside, exact terminal</div>
+  <ul class="steps">
+    <li>Full-text search with <kbd>⌘F</kbd>.</li>
+    <li>Read full conversation with <kbd>⌘Y</kbd>.</li>
+    <li>Hook that records which terminal each session ran in.</li>
+    <li>“Resume Last Conversation” command.</li>
+  </ul>
+  <div class="phase">Phase 3 · only if you want it</div>
+  <ul class="steps"><li>claude.ai chats through the desktop app login. Private API, can break.</li></ul>
+
+  <h2>Decide before I build</h2>
+  <div class="decide">
+    <div><b>1. Default terminal</b><span class="muted">Warp, Ghostty, cmux or iTerm? This chat runs in Warp.</span></div>
+    <div><b>2. claude.ai chats</b><span class="muted">My pick: skip for now. Code-tab sessions from the desktop app are in from day one.</span></div>
+    <div><b>3. Hide script runs</b><span class="muted">My pick: yes. 1,018 of 1,310 Claude sessions are evals and Ask Claude calls.</span></div>
+  </div>
+</main>
+
+<script>
+const T={claude:{c:'#d97757',l:'C'},desk:{c:'#c96442',l:'D'},orca:{c:'#5e5ce6',l:'O'},cursor:{c:'#3a3a3c',l:'Cu'},omp:{c:'#30a46c',l:'π'},copilot:{c:'#0a84ff',l:'Co'},opencode:{c:'#8e8e93',l:'oc'}};
+const S=[
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Today',time:'15:54',title:'Compass Raycast extension for conversations',dir:'~/dev/vibe-code',n:7,live:true,id:'09343ee3-778e-4a20',
+  m:[['me','Build the convos tool into Raycast. Search, preview, Enter opens the session where it started.'],['ai','Read convos, both Raycast extensions and the desktop app links. Writing the plan and a mockup now.']]},
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Today',time:'15:48',title:'Roadmap.alfredji.com attention dashboard',dir:'~/dev/vibe-code',n:25,id:'b71c02aa-41e9-4d0c',
+  m:[['me','Make the attention column sort by what needs me first.'],['ai','Sorted by needs-ali label, then age. Deployed to mac13 and checked the page.']]},
+ {k:'orca',tool:'Claude Code',open:'Orca',sec:'Today',time:'14:16',title:'KPS-4338 RMS cleanup',dir:'~/dev/ikea/rms-jira',n:45,id:'4c9e7d10-2a3b-4f61',
+  m:[['me','Clean up the old stacks listed in the ticket.'],['ai','Removed 3 unused stacks in dev. Prod needs your approval, listed in the PR.']]},
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Today',time:'14:09',title:'KPS-4341 CDK Node 24 migration',dir:'~/dev/ikea/rms-jira',n:25,id:'e02f55c1-90d4-4b8a',
+  m:[['me','Move the CDK app to Node 24.'],['ai','Build and synth pass on Node 24. One Lambda runtime pinned, noted in the PR.']]},
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Today',time:'13:16',title:'Substack article audit and thumbnails',dir:'~/dev/vibe-code/ali-x-james-essay',n:27,id:'7aa1f0e2-5c11-4d02',
+  m:[['me','Check the essay against my voice rules and make 3 thumbnail options.'],['ai','Flagged 6 lines. Thumbnails are in /thumbs, paper-collage style.']]},
+ {k:'desk',tool:'Claude Desktop',open:'Claude desktop app',sec:'Today',time:'12:59',title:'GitHub migration for two projects',dir:'~/dev/projects/agency-website',n:7,id:'local_0c5cd8ed',
+  m:[['me','Move both projects to the new GitHub org.'],['ai','Both repos moved. Todoist task added with a reminder for tonight.']]},
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Yesterday',time:'Mon',title:'Studio-site PR #83 brand story',dir:'~/dev/vibe-code',n:14,id:'a3c8e9b4-7f20-4e19',
+  m:[['me','Rewrite the About page story: why, reader, proof.'],['ai','New draft uses "we", no founder bio. Pushed to the PR branch.']]},
+ {k:'claude',tool:'Claude Code',open:'Warp',sec:'Yesterday',time:'Mon',title:'Morning brief calculator',dir:'~/dev/vibe-code/ali-x-james-essay',n:22,id:'5d61b2f8-3e07-4a9c',
+  m:[['me','Make a small calculator for how much time the morning brief saves.'],['ai','Built it as one page. Default numbers come from the essay.']]},
+ {k:'omp',tool:'omp',open:'Warp',sec:'This Week',time:'Sat',title:'Azure provider setup for omp',dir:'~/dev/vibe-code',n:18,id:'1f0e5c77-a2d4-4b31',
+  m:[['me','Get omp working with the Azure models cmux injects.'],['ai','Works. The provider reads the same env vars as opencode.']]},
+ {k:'copilot',tool:'Copilot',open:'Warp',sec:'This Week',time:'Fri',title:'Fix flaky deploy test',dir:'~/dev/ikea/rms',n:9,id:'cp-88a1e0',
+  m:[['me','The deploy test fails one run in five.'],['ai','Race on the mock clock. Fixed with a fake timer.']]},
+ {k:'cursor',tool:'Cursor',open:'Cursor',sec:'Older',time:'Nov 21',title:'Family finance payday view',dir:'~/dev/vibe-code/family-finance',n:31,id:'cur-3b7c1d',
+  m:[['me','Show the payday split as one bar per account.'],['ai','Added the bar view. Numbers match last month.']]},
+ {k:'opencode',tool:'OpenCode',open:'Warp',sec:'Older',time:'Nov 14',title:'Media extractor chunked delivery',dir:'~/dev/vibe-code/media-extractor-tool',n:40,id:'ses_9a2f1c',
+  m:[['me','Big files fail in claude.ai. Send them in chunks.'],['ai','Added read_asset_chunk. 13 MB file now arrives in 4 parts.']]},
+];
+const $=id=>document.getElementById(id), rc=$('rc');
+let view=[], sel=0, inside=false, actSel=0;
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const hl=(s,q)=>{s=esc(s);if(!q)return s;const i=s.toLowerCase().indexOf(q.toLowerCase());return i<0?s:s.slice(0,i)+'<mark>'+s.slice(i,i+q.length)+'</mark>'+s.slice(i+q.length)};
+function primaryLabel(s){return s.open==='Claude desktop app'?'Open in Claude Desktop':s.open==='Cursor'?'Open in Cursor':'Resume in '+s.open}
+function actions(s){return [[primaryLabel(s),'↵'],['Resume in Terminal Instead','⌘ ↵'],...(s.k==='claude'||s.k==='orca'?[['Open in Claude Desktop','⌥ ↵']]:[]),
+  ['Read Full Conversation','⌘ Y'],['Copy Resume Command','⌘ ⇧ C'],['Copy Session ID','⌘ ⌥ C'],['Open Folder in VS Code','⌘ ⇧ O'],['Show Folder in Finder','⌘ ⇧ F'],[inside?'Search Titles Only':'Search Inside Conversations','⌘ F']]}
+function render(){
+  const q=$('q').value.trim().toLowerCase(), tool=$('tool').value;
+  view=S.filter(s=>(!tool||s.tool===tool||(tool==='Orca'&&s.open==='Orca'))&&(!q||[s.title,s.dir,s.tool,s.m[0][1]].concat(inside?s.m.map(x=>x[1]):[]).join(' ').toLowerCase().includes(q)));
+  if(sel>=view.length)sel=Math.max(0,view.length-1);
+  let h='',last='';
+  view.forEach((s,i)=>{if(s.sec!==last){h+=`<div class="sec">${s.sec}</div>`;last=s.sec}
+    h+=`<div class="row${i===sel?' sel':''}" role="option" data-i="${i}"><div class="ico" style="background:${T[s.k].c}">${T[s.k].l}</div><div class="t">${hl(s.title,$('q').value.trim())}</div><div class="a">${s.time}</div></div>`});
+  $('list').innerHTML=h||`<div class="empty">No conversations match.<br>${inside?'':'Press ⌘F to search inside them.'}</div>`;
+  detail();
+  $('list').querySelector('.sel')?.scrollIntoView({block:'nearest'});
+}
+function detail(){
+  const s=view[sel], q=$('q').value.trim();
+  if(!s){$('md').innerHTML='';$('meta').innerHTML='';$('plabel').textContent='Resume';return}
+  $('md').innerHTML=`<h3>${esc(s.title)}</h3>`+s.m.map(([w,t])=>`<div class="msg ${w}"><div class="who">${w==='me'?'You':'Assistant'}</div><p>${inside?hl(t,q):esc(t)}</p></div>`).join('');
+  $('meta').innerHTML=`<dt>Opens in</dt><dd><span class="pill">${s.live?'<span class="dot"></span>':''}${s.open}${s.live?' · active now':''}</span></dd><dt>Tool</dt><dd>${s.tool}</dd>
+   <dt>Folder</dt><dd class="mono">${esc(s.dir)}</dd><dt>Last active</dt><dd>${s.sec==='Today'?'Today':s.sec==='Yesterday'?'Yesterday':s.time} ${/\d:/.test(s.time)?s.time:''} · ${s.n} messages</dd><dt>Session</dt><dd class="mono">${s.id}…</dd>`;
+  $('plabel').textContent=primaryLabel(s);
+}
+function hud(t){const h=$('hud');h.textContent=t;h.classList.add('on');clearTimeout(hud.t);hud.t=setTimeout(()=>h.classList.remove('on'),1700)}
+function run(label){const s=view[sel];if(!s)return;closeActions();
+  const m={'Read Full Conversation':readAll,'Search Inside Conversations':toggleInside,'Search Titles Only':toggleInside};
+  if(m[label])return m[label]();
+  hud(label.startsWith('Copy')?label.replace('Copy ','Copied ').toLowerCase().replace(/^c/,'C'):label.startsWith('Show')||label.startsWith('Open Folder')?label+'…':label+'…  (window closes)')}
+function openActions(){const s=view[sel];if(!s)return;actSel=0;const a=actions(s);
+  $('pop').innerHTML=`<div class="h">${esc(s.title)}</div>`+a.map(([l,k],i)=>`<div class="act${i===0?' sel':''}" data-l="${l}"><span>${l}</span>${k.split(' ').map(x=>`<kbd>${x}</kbd>`).join('')}</div>`).join('');rc.classList.add('actions')}
+function closeActions(){rc.classList.remove('actions')}
+function readAll(){const s=view[sel];if(!s)return;rc.classList.add('reading');$('crumb').textContent=s.title;
+  const extra=[['me','(earlier messages above…)'],['ai','Full transcript scrolls here, newest at the bottom. Tool calls are folded into one line each.']];
+  $('read').innerHTML=`<div class="md" style="padding:0"><h3>${esc(s.title)}</h3>${extra.concat(s.m).map(([w,t])=>`<div class="msg ${w}"><div class="who">${w==='me'?'You':'Assistant'}</div><p>${esc(t)}</p></div>`).join('')}</div>`}
+function back(){rc.classList.remove('reading');$('crumb').textContent='Search Conversations';$('q').focus()}
+function toggleInside(){inside=!inside;rc.classList.toggle('inside',inside);$('q').placeholder=inside?'Search inside every conversation…':'Search conversations…';render();$('q').focus()}
+$('q').addEventListener('input',()=>{sel=0;render()});
+$('tool').addEventListener('change',()=>{sel=0;render();$('q').focus()});
+$('list').addEventListener('click',e=>{const r=e.target.closest('.row');if(r){sel=+r.dataset.i;render();$('q').focus()}});
+$('list').addEventListener('dblclick',e=>{if(e.target.closest('.row'))run(primaryLabel(view[sel]))});
+$('primary').onclick=()=>run(rc.classList.contains('reading')?primaryLabel(view[sel]):primaryLabel(view[sel]));
+$('openActions').onclick=()=>rc.classList.contains('actions')?closeActions():openActions();
+$('pop').addEventListener('click',e=>{const a=e.target.closest('.act');if(a)run(a.dataset.l)});
+$('back').onclick=back;
+rc.addEventListener('mousedown',e=>{if(!e.target.closest('select,button,.pop'))setTimeout(()=>$('q').focus())});
+document.addEventListener('keydown',e=>{
+  if(!rc.contains(document.activeElement))return;
+  const mod=e.metaKey||e.ctrlKey, k=e.key.toLowerCase(), pop=rc.classList.contains('actions');
+  if(mod&&k==='k'){e.preventDefault();pop?closeActions():openActions();return}
+  if(e.key==='Escape'){e.preventDefault();if(pop)closeActions();else if(rc.classList.contains('reading'))back();else if($('q').value){$('q').value='';render()}return}
+  if(pop){const items=[...$('pop').querySelectorAll('.act')];
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();actSel=(actSel+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;items.forEach((x,i)=>x.classList.toggle('sel',i===actSel))}
+    if(e.key==='Enter'){e.preventDefault();run(items[actSel].dataset.l)}return}
+  if(mod&&k==='y'){e.preventDefault();readAll();return}
+  if(mod&&k==='f'){e.preventDefault();toggleInside();return}
+  if(mod&&e.key==='Enter'){e.preventDefault();run('Resume in Terminal Instead');return}
+  if(e.altKey&&e.key==='Enter'){e.preventDefault();run('Open in Claude Desktop');return}
+  if(e.key==='Enter'){e.preventDefault();view[sel]&&run(primaryLabel(view[sel]));return}
+  if(rc.classList.contains('reading'))return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=Math.min(view.length-1,Math.max(0,sel+(e.key==='ArrowDown'?1:-1)));render()}
+});
+render();
+</script>
+</body>
+</html>

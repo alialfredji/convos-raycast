@@ -1,0 +1,140 @@
+// Reopens a conversation where it started. Node only, no Raycast imports.
+import { execFile } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { childEnv, resumeCommand } from "./convos.ts";
+import { appleScriptString, shellQuote, terminalLabel, warpTabConfig } from "./format.ts";
+import type { Convo, TerminalApp } from "./types";
+
+function run(bin: string, args: string[], timeoutMs = 30_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { env: childEnv(), timeout: timeoutMs, encoding: "utf8" }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || err.message).trim()));
+      else resolve(stdout);
+    });
+  });
+}
+
+const openUrl = (target: string, app?: string) => run("/usr/bin/open", app ? ["-a", app, target] : [target]);
+
+const APPS = {
+  warp: "/Applications/Warp.app",
+  iterm: "/Applications/iTerm.app",
+  orca: "/Applications/Orca.app",
+  vscode: "/Applications/Visual Studio Code.app",
+  claude: "/Applications/Claude.app",
+};
+
+export function appInstalled(key: keyof typeof APPS): boolean {
+  return existsSync(APPS[key]);
+}
+
+export function appPath(key: keyof typeof APPS): string {
+  return APPS[key];
+}
+
+// "auto" = Warp, else iTerm, else Terminal.
+export function pickTerminal(pref: string | undefined): TerminalApp {
+  if (pref === "warp" && appInstalled("warp")) return "warp";
+  if (pref === "iterm" && appInstalled("iterm")) return "iterm";
+  if (pref === "terminal") return "terminal";
+  if (appInstalled("warp")) return "warp";
+  if (appInstalled("iterm")) return "iterm";
+  return "terminal";
+}
+
+function folderOf(c: Convo): string {
+  return c.dir && c.dir.startsWith("/") && existsSync(c.dir) ? c.dir : homedir();
+}
+
+// The tool's own resume command, without the leading `cd …&&` (we set the folder).
+async function resumeShell(c: Convo, pref: string): Promise<string> {
+  const { argv } = await resumeCommand(c.id, pref);
+  return argv.map((a, i) => (i === 0 || /^[\w./:=@%+-]+$/.test(a) ? a : shellQuote(a))).join(" ");
+}
+
+export async function runInTerminal(dir: string, command: string, app: TerminalApp): Promise<void> {
+  if (app === "warp") {
+    // A Warp Tab Config opens a new tab in the front window and runs commands.
+    const folder = join(homedir(), ".warp", "tab_configs");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "convos-resume.toml"), warpTabConfig(dir, command));
+    await openUrl("warp://tab_config/convos-resume");
+    return;
+  }
+  if (app === "iterm") {
+    const script = [
+      `tell application "iTerm"`,
+      `  activate`,
+      `  set w to (create window with default profile)`,
+      `  tell current session of w to write text ${appleScriptString(`cd ${shellQuote(dir)} && ${command}`)}`,
+      `end tell`,
+    ].join("\n");
+    await run("/usr/bin/osascript", ["-e", script]);
+    return;
+  }
+  // Terminal.app: a .command file opens in a new window, no Automation prompt.
+  const file = join(tmpdir(), "convos-resume.command");
+  writeFileSync(file, `#!/bin/zsh -l\ncd ${shellQuote(dir)} || exit 1\nclear\n${command}\nexec $SHELL -l\n`);
+  chmodSync(file, 0o755);
+  await openUrl(file, "Terminal");
+}
+
+export interface LaunchResult {
+  message: string; // shown as a HUD
+}
+
+export async function resumeInTerminal(c: Convo, terminal: TerminalApp, pref = ""): Promise<LaunchResult> {
+  await runInTerminal(folderOf(c), await resumeShell(c, pref), terminal);
+  return { message: `Resuming in ${terminalLabel(terminal)}` };
+}
+
+export async function openInDesktop(c: Convo): Promise<LaunchResult> {
+  const link = c.appLink ?? `claude://resume?session=${encodeURIComponent(c.id)}`;
+  await openUrl(link);
+  return { message: "Opening in Claude desktop" };
+}
+
+async function resumeInOrca(c: Convo, terminal: TerminalApp, pref: string): Promise<LaunchResult> {
+  const orca = ["/usr/local/bin/orca", "/opt/homebrew/bin/orca", join(APPS.orca, "Contents/Resources/bin/orca")].find(
+    existsSync,
+  );
+  if (orca) {
+    try {
+      const cmd = await resumeShell(c, pref);
+      await run(orca, ["terminal", "create", "--worktree", `path:${folderOf(c)}`, "--command", cmd, "--focus"], 20_000);
+      await openUrl(APPS.orca).catch(() => undefined);
+      return { message: "Resuming in Orca" };
+    } catch {
+      // Folder isn't an Orca workspace, or Orca isn't running: use the terminal.
+    }
+  }
+  const r = await resumeInTerminal(c, terminal, pref);
+  return { message: `${r.message} (Orca couldn't open it)` };
+}
+
+async function openInVsCode(c: Convo): Promise<LaunchResult> {
+  await openUrl(folderOf(c), "Visual Studio Code");
+  if (c.tool === "claude") {
+    // Give VS Code a moment to open the folder's window, then open the session
+    // in the Claude panel there.
+    await new Promise((r) => setTimeout(r, 1500));
+    await openUrl(`vscode://anthropic.claude-code/open?session=${encodeURIComponent(c.id)}`);
+  }
+  return { message: "Opening in VS Code" };
+}
+
+// Enter: reopen where it started.
+export async function resumeWhereStarted(c: Convo, terminal: TerminalApp, pref = ""): Promise<LaunchResult> {
+  switch (c.origin) {
+    case "desktop":
+      return openInDesktop(c);
+    case "orca":
+      return resumeInOrca(c, terminal, pref);
+    case "vscode":
+      return openInVsCode(c);
+    default:
+      return resumeInTerminal(c, terminal, pref);
+  }
+}
