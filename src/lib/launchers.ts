@@ -30,15 +30,15 @@ export function isPermissionMode(v: unknown): v is PermissionMode {
   return PERMISSIONS.some((p) => p.value === v);
 }
 
-// A command that always passes --dangerously-skip-permissions (like icc) ignores
+// A command that always passes --dangerously-skip-permissions (like a company wrapper script) ignores
 // --permission-mode. This setting turns skip mode off for that one session, so
 // the chosen mode wins. Checked with claude 2.1.341.
 export const NO_SKIP_SETTINGS = '{"permissions":{"disableBypassPermissionsMode":"disable"}}';
 
 export const DEFAULT_LAUNCHERS: Omit<Launcher, "id">[] = [
   { title: "Claude", run: "claude", skipRun: "ccskip", in: "terminal" },
-  { title: "Claude · IKEA Azure", run: "icc azure", alwaysSkips: true, in: "terminal" },
-  { title: "Claude · IKEA Copilot", run: "icc copilot", alwaysSkips: true, in: "terminal" },
+  { title: "Claude · Work Azure", run: "work-claude azure", alwaysSkips: true, in: "terminal" },
+  { title: "Claude · Work Copilot", run: "work-claude copilot", alwaysSkips: true, in: "terminal" },
   { title: "Code in the Claude App", in: "desktop-code" },
   { title: "Cowork in the Claude App", in: "desktop-cowork" },
   { title: "New Chat in the Claude App", in: "desktop-chat" },

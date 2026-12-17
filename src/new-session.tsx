@@ -44,7 +44,7 @@ const isDir = (p: string) => {
     return false;
   }
 };
-const DEFAULT_PINNED = ["~/dev/vibe-code", "~/dev/ikea/rms"].map((p) => expandHome(p, HOME)).filter(isDir);
+const DEFAULT_PINNED = ["~/dev/vibe-code", "~/dev/work/api"].map((p) => expandHome(p, HOME)).filter(isDir);
 const short = (p: string) => tildify(p, HOME);
 
 // ── shared state ────────────────────────────────────────────────────────────
