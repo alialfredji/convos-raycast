@@ -154,8 +154,8 @@ ul.plain{margin:0;padding-left:18px}ul.plain li{margin:4px 0}
   <p class="muted" style="margin-top:14px">The launchers file, so you can see how simple it stays:</p>
 <pre class="flow">[
   { "title": "Claude",                    "run": "claude",      "in": "warp" },
-  { "title": "Claude · IKEA Azure",       "run": "icc azure",   "in": "warp" },
-  { "title": "Claude · IKEA Copilot",     "run": "icc copilot", "in": "warp" },
+  { "title": "Claude · Work Azure",       "run": "work-claude azure",   "in": "warp" },
+  { "title": "Claude · Work Copilot",     "run": "work-claude copilot", "in": "warp" },
   { "title": "Code in the Claude app",    "in": "desktop-code"   },
   { "title": "Cowork in the Claude app",  "in": "desktop-cowork" },
   { "title": "New chat in the Claude app","in": "desktop-chat"   }
@@ -164,10 +164,10 @@ ul.plain{margin:0;padding-left:18px}ul.plain li{margin:4px 0}
   <h2>How it works</h2>
   <ul class="plain">
     <li><b>Ask Claude</b> runs <code>claude -p</code> in the background with one tool allowed: <code>convos</code>, read-only. Claude searches your sessions and returns up to 8 with one line on why. Takes 10 to 20 seconds.</li>
-    <li><b>Terminal launchers</b> open a new Warp tab in the folder and type the command there. Your own zsh runs it, so <code>icc</code> and <code>ccskip</code> work as they do now. A first message is passed on: <code>icc azure "fix the build"</code>.</li>
+    <li><b>Terminal launchers</b> open a new Warp tab in the folder and type the command there. Your own zsh runs it, so <code>icc</code> and <code>ccskip</code> work as they do now. A first message is passed on: <code>work-claude azure "fix the build"</code>.</li>
     <li><b>Claude app launchers</b> use the app's own links, found in its code: <code>claude://code/new?folder=…</code>, <code>claude://cowork/new?folder=…</code>, <code>claude://claude.ai/new?surface=chat</code>.</li>
     <li><b>Permissions</b> are added to the command: <code>--permission-mode plan</code> and so on. Skip all is <code>ccskip</code> for plain Claude; <code>icc</code> already skips.</li>
-    <li><b>Folders:</b> type a path like <code>~/dev/ikea/</code> and it completes from your disk. A path that doesn't exist yet gets a "Create" row. Recent folders come from your sessions, newest first, with temp and deleted ones dropped.</li>
+    <li><b>Folders:</b> type a path like <code>~/dev/work/</code> and it completes from your disk. A path that doesn't exist yet gets a "Create" row. Recent folders come from your sessions, newest first, with temp and deleted ones dropped.</li>
   </ul>
 
   <h2>Risks</h2>
@@ -175,7 +175,7 @@ ul.plain{margin:0;padding-left:18px}ul.plain li{margin:4px 0}
     <li>The Claude app links aren't documented. An app update could change them.</li>
     <li>The Code link can't set permissions. The Claude app uses its own permission setting, so the menu is greyed out for app launchers.</li>
     <li><code>icc</code> always adds <code>--dangerously-skip-permissions</code>. On build I'll check whether a later <code>--permission-mode</code> wins. If not, <code>icc</code> needs a one-line change in your dotfiles, and I'll ask before touching it.</li>
-    <li>Ask Claude uses your normal Claude login (Max plan), not the IKEA one.</li>
+    <li>Ask Claude uses your normal Claude login (Max plan), not the work one.</li>
   </ul>
 
   <h2>Decide before I build</h2>
@@ -196,11 +196,11 @@ let tab='find',sel=0,rows=[],state='ask',actSel=0;
 
 /* ---------- screen 1: Ask Claude ---------- */
 const QUERY='the one where I moved jira tickets into the sprint plan';
-const INSTANT=[{title:'Moving tickets into sprint-plan.md',dir:'~/dev/ikea/rms-jira',when:'2 Dec'}];
+const INSTANT=[{title:'Moving tickets into sprint-plan.md',dir:'~/dev/work/api-jira',when:'2 Dec'}];
 const FOUND=[
- {title:'Moving tickets into sprint-plan.md',dir:'~/dev/ikea/rms-jira',when:'2 Dec',n:6,why:'You asked how to move the tickets into sprint plans/lambda-cleanup/sprint-plan.md.',last:['if we move the tickets into the sprint plan, how would you do that?','I would group them by epic and add a table per sprint…']},
- {title:'Lambda cleanup EPIC refinement follow-up',dir:'~/dev/ikea/rms-jira',when:'2 Dec',n:14,why:'Same day, same sprint plan. You refined the lambda cleanup epic that the tickets belong to.',last:['continue the refinement, split KPS-4338 in two','Done. KPS-4338 now covers…']},
- {title:'Jira KPS project context setup',dir:'~/dev/ikea/rms-jira',when:'30 Nov',n:9,why:'Where the sprint plan folder was first set up.',last:['set up a context file for the KPS project','Created sprint plans/README.md…']}];
+ {title:'Moving tickets into sprint-plan.md',dir:'~/dev/work/api-jira',when:'2 Dec',n:6,why:'You asked how to move the tickets into sprint plans/lambda-cleanup/sprint-plan.md.',last:['if we move the tickets into the sprint plan, how would you do that?','I would group them by epic and add a table per sprint…']},
+ {title:'Lambda cleanup EPIC refinement follow-up',dir:'~/dev/work/api-jira',when:'2 Dec',n:14,why:'Same day, same sprint plan. You refined the lambda cleanup epic that the tickets belong to.',last:['continue the refinement, split PROJ-123 in two','Done. PROJ-123 now covers…']},
+ {title:'Jira project context setup',dir:'~/dev/work/api-jira',when:'30 Nov',n:9,why:'Where the sprint plan folder was first set up.',last:['set up a context file for the Jira project','Created sprint plans/README.md…']}];
 const LOG=['convos search "sprint plan" → 6 sessions','convos search "jira tickets" → 9 sessions','reading the 4 best matches…'];
 
 function findRows(){
@@ -230,16 +230,16 @@ function ask(){state='looking';logN=0;sel=0;render();clearInterval(timer);
 /* ---------- screen 2: New AI Session ---------- */
 const FOLDERS=[
  {p:'~/dev/vibe-code',pin:true,when:'22:00',n:154,last:'claude'},
- {p:'~/dev/ikea/rms',pin:true,when:'13:00',n:45,last:'icc copilot'},
+ {p:'~/dev/work/api',pin:true,when:'13:00',n:45,last:'work-claude copilot'},
  {p:'~/Obsidian/Default',when:'15:46',n:11,last:'claude'},
- {p:'~/dev/ikea/rms-jira',when:'14:17',n:57,last:'icc azure'},
+ {p:'~/dev/work/api-jira',when:'14:17',n:57,last:'work-claude azure'},
  {p:'~/dev/vibe-code/ali-x-james-essay',when:'13:16',n:5,last:'Code in the Claude app'},
- {p:'~/dev/ikea/rms-scripts',when:'3 Dec',n:4,last:'icc azure'}];
-const DISK=['~/dev/ikea/rms','~/dev/ikea/rms-jira','~/dev/ikea/rms-scripts','~/dev/ikea/cbf-infra','~/dev/projects/convos','~/dev/projects/convos-raycast','~/dev/vibe-code','~/Obsidian/Default'];
+ {p:'~/dev/work/api-scripts',when:'3 Dec',n:4,last:'work-claude azure'}];
+const DISK=['~/dev/work/api','~/dev/work/api-jira','~/dev/work/api-scripts','~/dev/work/infra','~/dev/projects/convos','~/dev/projects/convos-raycast','~/dev/vibe-code','~/Obsidian/Default'];
 const L=[
  {t:'Claude',run:'claude',in:'warp',def:true},
- {t:'Claude · IKEA Azure',run:'icc azure',in:'warp'},
- {t:'Claude · IKEA Copilot',run:'icc copilot',in:'warp'},
+ {t:'Claude · Work Azure',run:'work-claude azure',in:'warp'},
+ {t:'Claude · Work Copilot',run:'work-claude copilot',in:'warp'},
  {t:'Code in the Claude app',in:'desk',link:'code'},
  {t:'Cowork in the Claude app',in:'desk',link:'cowork'},
  {t:'New chat in the Claude app',in:'desk',link:'chat'}];
@@ -272,14 +272,14 @@ function runFor(l){const pm=$('perm').value;
 function cmdFor(l){const m=q.value.trim();const dir=folder.p;
   const run=runFor(l);
   if(l.in==='warp') return {pre:`cd ${dir}\n${run}${m?` "${m.replace(/"/g,'\\"')}"`:''}`,where:'New Warp tab'};
-  const full=dir.replace('~','/Users/alialfredji');const qq=m?`&q=${encodeURIComponent(m)}`:'';
+  const full=dir.replace('~','/Users/me');const qq=m?`&q=${encodeURIComponent(m)}`:'';
   if(l.link==='code') return {pre:`claude://code/new?folder=${encodeURIComponent(full)}${qq}`,where:'Claude app, Code tab'};
   if(l.link==='cowork') return {pre:`claude://cowork/new?folder=${encodeURIComponent(full)}${qq}`,where:'Claude app, Cowork'};
   return {pre:`claude://claude.ai/new?surface=chat${qq}`,where:'Claude app, Chat (no folder)'};
 }
 function newDetail(r){
   if(!r) return ['<p class="muted">No folder matches.</p>',''];
-  if(r.kind==='pick') return ['<h3>Choose a folder</h3><p>Opens the Mac folder picker.</p><p class="muted">Or type a path in the bar, like <code>~/dev/ikea/</code>. It completes from your disk.</p>',''];
+  if(r.kind==='pick') return ['<h3>Choose a folder</h3><p>Opens the Mac folder picker.</p><p class="muted">Or type a path in the bar, like <code>~/dev/work/</code>. It completes from your disk.</p>',''];
   if(r.kind==='create') return ['<h3>New folder</h3><p>Pick where it goes and give it a name. It is created, then you choose how to start in it.</p><p class="muted">Quicker: type the full new path in the bar, like <code>~/dev/projects/my-idea</code>.</p>',''];
   if(r.kind==='typed') return [`<h3>${esc(r.x.p)}</h3><p>${r.make?'This folder doesn\'t exist yet. Enter creates it, then you choose how to start.':'Enter to choose how to start here.'}</p>`,''];
   if(r.kind==='dir'){const x=r.x;return [`<h3>${esc(x.p.split('/').pop())}</h3><p class="muted">Press Enter to choose how to start. The way you used last here is picked for you.</p>`,

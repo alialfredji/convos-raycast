@@ -57,7 +57,7 @@
       "name": "new-session",
       "title": "New AI Session",
       "subtitle": "Convos",
-      "description": "Pick a folder and start Claude there: in your terminal (claude, icc azure, icc copilot) or in the Claude app.",
+      "description": "Pick a folder and start Claude there: in your terminal (claude, or your own commands) or in the Claude app.",
       "mode": "view",
       "keywords": [
         "start",

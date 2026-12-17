@@ -42,7 +42,7 @@ const convo = (over: Partial<Convo> = {}): Convo => ({
   tool: "claude",
   dir: "/Users/ali/dev/app",
   title: "Fix the deploy",
-  firstPrompt: "the deploy fails on staging, check the KPS-4338 logs",
+  firstPrompt: "the deploy fails on staging, check the PROJ-123 logs",
   start: 0,
   end: 0,
   msgCount: 4,
@@ -81,7 +81,7 @@ t("primary action follows origin", () => {
 
 t("keywords carry folder, tool and prompt words", () => {
   const k = keywordsFor(convo());
-  for (const w of ["~/dev/app", "app", "Claude Code", "Terminal", "deploy", "kps-4338"]) assert.ok(k.includes(w), w);
+  for (const w of ["~/dev/app", "app", "Claude Code", "Terminal", "deploy", "proj-123"]) assert.ok(k.includes(w), w);
 });
 
 t("preview starts at your last message and skips tool-only turns", () => {
@@ -159,8 +159,8 @@ t("default launchers parse", () => {
     launchers.map((l) => l.id),
     [
       "claude",
-      "claude-ikea-azure",
-      "claude-ikea-copilot",
+      "claude-work-azure",
+      "claude-work-copilot",
       "code-in-the-claude-app",
       "cowork-in-the-claude-app",
       "new-chat-in-the-claude-app",
@@ -182,14 +182,14 @@ t("bad launcher entries are reported, not fatal", () => {
 
 t("commands follow the permission choice", () => {
   const claude = byTitle("Claude");
-  const azure = byTitle("Claude · IKEA Azure");
+  const azure = byTitle("Claude · Work Azure");
   assert.equal(buildCommand(claude, "bypassPermissions"), "ccskip");
   assert.equal(buildCommand(claude, "plan"), "claude --permission-mode plan");
-  assert.equal(buildCommand(azure, "bypassPermissions"), "icc azure");
-  // icc always skips, so other modes switch skipping off for that session
+  assert.equal(buildCommand(azure, "bypassPermissions"), "work-claude azure");
+  // work-claude always skips, so other modes switch skipping off for that session
   assert.equal(
     buildCommand(azure, "acceptEdits", "fix the build"),
-    `icc azure --settings '${NO_SKIP_SETTINGS}' --permission-mode acceptEdits 'fix the build'`,
+    `work-claude azure --settings '${NO_SKIP_SETTINGS}' --permission-mode acceptEdits 'fix the build'`,
   );
   assert.equal(buildCommand(claude, "default", "it's broken"), `claude --permission-mode default 'it'\\''s broken'`);
   const plain: Launcher = { id: "x", title: "X", in: "terminal", run: "claude" };
@@ -230,22 +230,22 @@ t("recent folders: newest first, unique, filtered", () => {
 t("typed paths complete from disk", () => {
   const home = mkdtempSync(join(tmpdir(), "convos-test-"));
   try {
-    for (const d of ["dev/ikea/rms", "dev/ikea/rms-jira", "dev/ikea/Other", "dev/.hidden"]) {
+    for (const d of ["dev/work/api", "dev/work/api-jira", "dev/work/Other", "dev/.hidden"]) {
       mkdirSync(join(home, d), { recursive: true });
     }
-    writeFileSync(join(home, "dev/ikea/rms-notes.txt"), "");
-    const q = pathQuery("~/dev/ikea/r", home)!;
-    assert.deepEqual(q.completions.map((p) => tildify(p, home)), ["~/dev/ikea/rms", "~/dev/ikea/rms-jira"]);
+    writeFileSync(join(home, "dev/work/api-notes.txt"), "");
+    const q = pathQuery("~/dev/work/a", home)!;
+    assert.deepEqual(q.completions.map((p) => tildify(p, home)), ["~/dev/work/api", "~/dev/work/api-jira"]);
     assert.equal(q.exists, false);
-    const exact = pathQuery("~/dev/ikea/rms", home)!;
+    const exact = pathQuery("~/dev/work/api", home)!;
     assert.equal(exact.exists, true);
-    assert.deepEqual(exact.completions.map((p) => tildify(p, home)), ["~/dev/ikea/rms-jira"]);
-    assert.deepEqual(pathQuery("~/dev/", home)!.completions.map((p) => tildify(p, home)), ["~/dev/ikea"]);
+    assert.deepEqual(exact.completions.map((p) => tildify(p, home)), ["~/dev/work/api-jira"]);
+    assert.deepEqual(pathQuery("~/dev/", home)!.completions.map((p) => tildify(p, home)), ["~/dev/work"]);
     assert.deepEqual(pathQuery("~/dev/.h", home)!.completions.map((p) => tildify(p, home)), ["~/dev/.hidden"]);
     const fresh = pathQuery("~/dev/new-idea", home)!;
     assert.equal(fresh.exists || fresh.blocked, false);
     assert.equal(fresh.target, join(home, "dev/new-idea"));
-    assert.equal(pathQuery("~/dev/ikea/rms-notes.txt", home)!.blocked, true);
+    assert.equal(pathQuery("~/dev/work/api-notes.txt", home)!.blocked, true);
     assert.equal(pathQuery("rms", home), null);
     assert.equal(pathQuery("~bob/x", home), null);
   } finally {
