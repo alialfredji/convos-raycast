@@ -7,13 +7,11 @@ import {
   Keyboard,
   List,
   Toast,
-  environment,
-  showHUD,
   showToast,
   useNavigation,
+  type LaunchProps,
 } from "@raycast/api";
 import { showFailureToast, useCachedPromise, useLocalStorage } from "@raycast/utils";
-import { execFile } from "node:child_process";
 import { mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -21,22 +19,22 @@ import { useMemo, useState } from "react";
 import { listConvos } from "./lib/convos";
 import { expandHome, pathQuery, recentDirs, tildify } from "./lib/folders";
 import { shellQuote, terminalLabel, timeLabel, fullTime } from "./lib/format";
-import { appPath, startSession } from "./lib/launch";
+import { appPath } from "./lib/launch";
 import {
   PERMISSIONS,
   buildCommand,
   desktopLink,
   isDesktop,
   isPermissionMode,
-  loadLaunchers,
   terminalFor,
   type Launcher,
   type PermissionMode,
 } from "./lib/launchers";
 import { prefs } from "./lib/prefs";
+import { QuickStartForm, QuickStartLaunch } from "./components/quick-start";
+import { editLaunchers, useLaunchers } from "./components/use-launchers";
 
 const HOME = homedir();
-const LAUNCHERS_FILE = join(environment.supportPath, "launchers.json");
 const isDir = (p: string) => {
   try {
     return statSync(p).isDirectory();
@@ -46,41 +44,6 @@ const isDir = (p: string) => {
 };
 const DEFAULT_PINNED = ["~/dev/vibe-code", "~/dev/work/api"].map((p) => expandHome(p, HOME)).filter(isDir);
 const short = (p: string) => tildify(p, HOME);
-
-// ── shared state ────────────────────────────────────────────────────────────
-function useLaunchers() {
-  const [{ launchers, problems }, setLoaded] = useState(() => loadLaunchers(LAUNCHERS_FILE));
-  const def = useLocalStorage<string>("default-launcher", "");
-  const last = useLocalStorage<Record<string, string>>("last-launcher", {});
-  const byId = (id?: string) => launchers.find((l) => l.id === id);
-  const defaultLauncher = byId(def.value) ?? launchers[0];
-  return {
-    launchers,
-    problems,
-    isLoading: def.isLoading || last.isLoading,
-    defaultLauncher,
-    setDefault: (l: Launcher) => def.setValue(l.id),
-    lastFor: (dir: string) => byId(last.value?.[dir]),
-    async start(l: Launcher, dir: string, mode: PermissionMode, message = "") {
-      const toast = await showToast({ style: Toast.Style.Animated, title: "Starting…" });
-      try {
-        const r = await startSession(l, dir, mode, message, prefs().terminal);
-        await last.setValue({ ...(last.value ?? {}), [dir]: l.id });
-        await toast.hide();
-        await showHUD(r.message); // also closes Raycast
-      } catch (e) {
-        await toast.hide();
-        await showFailureToast(e, { title: `Couldn't start ${l.title}` });
-      }
-    },
-    reload: () => setLoaded(loadLaunchers(LAUNCHERS_FILE)),
-  };
-}
-
-function editLaunchers() {
-  // -t: the default text editor, whatever opens .json files.
-  execFile("/usr/bin/open", ["-t", LAUNCHERS_FILE]);
-}
 
 function makeFolder(dir: string): boolean {
   try {
@@ -213,6 +176,22 @@ function LauncherList(props: { dir: string }) {
                           }}
                         />
                       )}
+                      <Action.Push
+                        title="Save as Quick Start…"
+                        icon={Icon.Rocket}
+                        shortcut={Keyboard.Shortcut.Common.Save}
+                        target={
+                          <QuickStartForm
+                            initial={{
+                              title: `New ${basename(dir)} Session`,
+                              folder: dir,
+                              launcher: l.id,
+                              permission: isDesktop(l) ? undefined : mode,
+                              message: message.trim() || undefined,
+                            }}
+                          />
+                        }
+                      />
                       <Action.CopyToClipboard
                         title={isDesktop(l) ? "Copy Link" : "Copy Command"}
                         content={commandFor(l)}
@@ -316,8 +295,14 @@ function NewFolderForm(props: { parent?: string }) {
   );
 }
 
+// ── entry: a Quick Start quicklink skips every step ─────────────────────────
+export default function Command(props: LaunchProps<{ launchContext?: { quickStart?: string } }>) {
+  const id = props.launchContext?.quickStart;
+  return id ? <QuickStartLaunch id={id} /> : <PickFolder />;
+}
+
 // ── step 1: where ───────────────────────────────────────────────────────────
-export default function Command() {
+function PickFolder() {
   const { convosPath, defaultPermission } = prefs();
   const L = useLaunchers();
   const { push } = useNavigation();

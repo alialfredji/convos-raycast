@@ -48,6 +48,20 @@ Launchers live in `launchers.json` in the extension's support folder. `⌘E` on 
 Terminal launchers type the command in your own shell, so aliases and functions work.
 Claude app launchers use the app's own links (`claude://code/new?folder=…&q=…`, `claude://cowork/new?…`, `claude://claude.ai/new?surface=chat`). They aren't documented, so an app update could change them. Permissions don't apply there.
 
+## Quick Starts
+
+A Quick Start is a folder, a launcher and permissions saved under one name. Launching one skips every step.
+
+- Ships with one: **New Home Session** (`~/dev/home`, Claude, skip permissions). Edit or delete it like any other.
+- Make one: in New AI Session, pick folder and launcher, then `⌘S` Save as Quick Start. Or `⌘N` in Quick Starts.
+- Put it in Raycast's root search: Quick Starts, `⌘⇧A` Add to Raycast. Set an alias (`home`) and a hotkey in that sheet.
+- Edit (`⌘E`), duplicate (`⌘D`), reorder, delete (`⌃X`). Edits keep the id, so the quicklink and hotkey keep working.
+- Deleting a Quick Start can't remove its quicklink (Raycast has no API for that). Using a stale one says so; delete it in Raycast.
+- A missing folder shows "Create Folder and Start".
+
+Saved in `quickstarts.json` in the extension's support folder, next to `launchers.json`. The quicklink opens
+`raycast://extensions/alialfredji/convos/new-session?launchContext={"quickStart":"<id>"}`.
+
 ## Where Enter goes
 
 | Started in | Enter does |

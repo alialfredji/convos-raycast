@@ -26,6 +26,14 @@ import {
 } from "../src/lib/launchers.ts";
 import { isTempDir, pathQuery, recentDirs, tildify } from "../src/lib/folders.ts";
 import { parseFinderLine, stepLabel } from "../src/lib/finder.ts";
+import {
+  DEFAULT_QUICK_STARTS,
+  loadQuickStarts,
+  parseQuickStarts,
+  saveQuickStarts,
+  uniqueId,
+  upsertQuickStart,
+} from "../src/lib/quickstarts.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -280,6 +288,58 @@ t("finder stream lines", () => {
   });
   assert.equal(parseFinderLine("not json"), null);
   assert.equal(parseFinderLine(JSON.stringify({ type: "system" })), null);
+});
+
+// ── Quick Starts ────────────────────────────────────────────────────────────
+t("quick starts: ships with only Home, launcher id matches the default Claude launcher", () => {
+  assert.equal(DEFAULT_QUICK_STARTS.length, 1);
+  assert.equal(DEFAULT_QUICK_STARTS[0].folder, "~/dev/home");
+  assert.ok(launchers.some((l) => l.id === DEFAULT_QUICK_STARTS[0].launcher));
+});
+
+t("quick starts: bad entries are skipped and reported", () => {
+  const r = parseQuickStarts(
+    JSON.stringify([
+      { title: "A", folder: "~/a", launcher: "claude", permission: "nope" },
+      { folder: "~/b", launcher: "claude" },
+      { title: "C", launcher: "claude" },
+      { title: "A", folder: "~/a2", launcher: "claude", message: "  hi  " },
+    ]),
+  );
+  assert.deepEqual(
+    r.quickStarts.map((q) => [q.id, q.permission, q.message]),
+    [
+      ["a", undefined, undefined],
+      ["a-2", undefined, "hi"],
+    ],
+  );
+  assert.equal(r.problems.length, 2);
+  assert.match(parseQuickStarts("{").problems[0], /not valid JSON/);
+  assert.match(parseQuickStarts("{}").problems[0], /must be a list/);
+});
+
+t("quick starts: edit keeps the id (quicklinks keep working), add never clashes", () => {
+  const list = parseQuickStarts(JSON.stringify(DEFAULT_QUICK_STARTS)).quickStarts;
+  const edited = upsertQuickStart(list, { ...list[0], title: "Home Renamed", folder: "~/dev/x" }, "home");
+  assert.deepEqual(
+    edited.map((q) => [q.id, q.title]),
+    [["home", "Home Renamed"]],
+  );
+  const added = upsertQuickStart(edited, { ...list[0], title: "Another" });
+  assert.deepEqual(
+    added.map((q) => q.id),
+    ["home", "home-2"],
+  );
+  assert.equal(uniqueId("a", ["a", "a-2"]), "a-3");
+});
+
+t("quick starts: file is created once, an empty list stays empty", () => {
+  const dir = mkdtempSync(join(tmpdir(), "qs-"));
+  const file = join(dir, "sub", "quickstarts.json");
+  assert.equal(loadQuickStarts(file).quickStarts[0].id, "home");
+  saveQuickStarts(file, []);
+  assert.deepEqual(loadQuickStarts(file), { quickStarts: [], problems: [] });
+  rmSync(dir, { recursive: true });
 });
 
 console.log(`\n${n} tests passed`);

@@ -22,6 +22,7 @@ Then open Raycast and run **Search AI Sessions**.
 - **Search AI Sessions**: list grouped by day, filter by tool or by where it opens, preview of the latest exchange. Type a description and the top row asks Claude to find it.
 - **Find AI Session with Claude**: type what you remember. Claude searches your sessions and lists the best matches, each with a line on why.
 - **New AI Session**: pick a folder, then how to start: a terminal command or the Claude app.
+- **Quick Starts**: a saved folder and way to start, launched in one step. Each one can get its own alias and hotkey.
 - **Resume Last Conversation**: reopens the newest conversation, no window.
 
 Main keys in search:
@@ -41,6 +42,6 @@ Ask Claude runs `claude -p` in a read-only mode with your normal Claude login.
 
 ## Docs
 
-- [Usage details](docs/usage.md): all shortcuts, Ask Claude, New AI Session launchers, where Enter goes.
+- [Usage details](docs/usage.md): all shortcuts, Ask Claude, New AI Session launchers, Quick Starts, where Enter goes.
 - [Development](docs/development.md): tests, lint, local build.
 - [Plan](docs/PLAN.md)

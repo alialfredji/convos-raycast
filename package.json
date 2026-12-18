@@ -70,6 +70,13 @@
       ]
     },
     {
+      "name": "quick-starts",
+      "title": "Quick Starts",
+      "subtitle": "convos",
+      "description": "Saved folders and ways to start, launched in one step. Add each one to Raycast with its own alias and hotkey.",
+      "mode": "view"
+    },
+    {
       "name": "resume-last",
       "title": "Resume Last Conversation",
       "subtitle": "Convos",
