@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { useEffect, useRef, useState } from "react";
 import { isDesktop } from "../lib/launchers";
 import { prefs } from "../lib/prefs";
-import { repoInfo } from "../lib/work";
+import { realPath, repoInfo } from "../lib/work";
 import { QuickStartForm, fullPath, isDir, short, useQuickStarts } from "./quick-start-form";
 import { StartWork, launchWork, placeOf } from "./start-work";
 import { useLaunchers } from "./use-launchers";
@@ -26,8 +26,11 @@ export function QuickStartLaunch(props: { id: string }) {
     const place = placeOf(q);
     if (isDesktop(launcher) || (place === "terminal" && (q.opens ?? "folder") === "folder"))
       return L.start(launcher, dir, q.permission ?? prefs().defaultPermission, q.message ?? "");
-    // Without git there are no workspaces, only the folder.
-    const workspace = q.opens !== "folder" && (await repoInfo(dir));
+    // Without git there are no workspaces, only the folder. A folder inside a repo opens
+    // itself too, unless a workspace was asked for: that one starts at the top of the repo.
+    const repo = q.opens === "folder" ? undefined : await repoInfo(dir);
+    const top = repo?.worktrees.some((w) => realPath(w.path) === realPath(dir));
+    const workspace = repo && (top || q.opens === "workspace");
     const ok = await launchWork(workspace ? { kind: "new" } : { kind: "folder" }, q, launcher);
     if (!ok) setProblem({ title: "Couldn't start", detail: "Press Enter to try again.", retry: true });
   };

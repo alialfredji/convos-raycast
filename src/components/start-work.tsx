@@ -45,12 +45,32 @@ export const workLauncher = (launchers: Launcher[], q?: QuickStart): Launcher | 
   return own && !isDesktop(own) ? own : launchers.find((l) => !isDesktop(l));
 };
 
+interface LaunchOptions {
+  place?: Place;
+  message?: string;
+  readFirst?: boolean;
+}
+
+// Making a workspace takes seconds. A second Enter in that time must not make another one.
+let launching = false;
+
+// False when it didn't start.
 export async function launchWork(
   item: WorkItem,
   q: QuickStart,
   launcher: Launcher,
-  opts: { place?: Place; message?: string; readFirst?: boolean } = {},
+  opts: LaunchOptions = {},
 ): Promise<boolean> {
+  if (launching) return true;
+  launching = true;
+  try {
+    return await launchOnce(item, q, launcher, opts);
+  } finally {
+    launching = false;
+  }
+}
+
+async function launchOnce(item: WorkItem, q: QuickStart, launcher: Launcher, opts: LaunchOptions): Promise<boolean> {
   const p = prefs();
   if (item.kind === "pr" && item.fork && (opts.place ?? placeOf(q)) !== "cloud") {
     const ok = await confirmAlert({
@@ -151,7 +171,10 @@ export function StartWork(props: { quickStart?: QuickStart }) {
     const r = repo.data;
     const t = text.trim().toLowerCase();
     const hit = (...s: (string | number)[]) => !t || t.split(/\s+/).every((w) => s.join(" ").toLowerCase().includes(w));
-    const open = (item: WorkItem) => (r && findWorkspace(item, r) ? [{ tag: "Has a Workspace" }] : []);
+    const open = (item: WorkItem) => {
+      const w = r && findWorkspace(item, r);
+      return w ? [{ tag: w.main ? "Open in the Main Folder" : "Has a Workspace" }] : [];
+    };
     const taken = r
       ? takenNames(
           r.worktrees,
@@ -240,7 +263,7 @@ export function StartWork(props: { quickStart?: QuickStart }) {
 
   const actionsFor = (row: Row) => {
     if (!q || !launcher) return undefined;
-    const start = (opts: Parameters<typeof launchWork>[3] = {}, l = launcher) => launchWork(row.item, q, l, opts);
+    const start = (opts: LaunchOptions = {}, l = launcher) => launchWork(row.item, q, l, opts);
     const reads = row.item.kind === "pr" || row.item.kind === "issue";
     return (
       <ActionPanel title={row.title}>

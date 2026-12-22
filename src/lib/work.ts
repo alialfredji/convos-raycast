@@ -1,7 +1,7 @@
 // What a session can start from: a new workspace, the folder itself, a pull request,
 // an issue or a branch. Node only, no Raycast imports, so scripts can test it.
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { childEnv } from "./convos.ts";
 
@@ -123,8 +123,13 @@ export function firstMessage(item: WorkItem, own: string, readFirst: boolean): s
 
 // Anyone can write in a public repo's issues and pull requests, and a fork holds a stranger's
 // code. Skipping permissions there would let that text or code act on this Mac.
+const FORK = "fork-pr/";
+export const forkBranch = (n: number) => `${FORK}${n}`;
+export const isForkBranch = (branch: string) => branch.startsWith(FORK);
+
 export function limits(item: WorkItem, readFirst: boolean, publicRepo: boolean): { plan: boolean; safe: boolean } {
-  const fork = item.kind === "pr" && item.fork;
+  // The branch a fork left behind here is still a stranger's code.
+  const fork = (item.kind === "pr" && item.fork) || (item.kind === "branch" && isForkBranch(item.branch));
   const reads = readFirst && (item.kind === "pr" || item.kind === "issue");
   return { plan: fork || (reads && publicRepo), safe: fork };
 }
@@ -155,14 +160,31 @@ export function githubName(remote: string): string | undefined {
 // Workspaces that agents make for themselves. Not something to start from.
 export const isAgentWorktree = (w: Worktree) => w.path.includes("/.claude/worktrees/");
 
+// origin/HEAD is missing in repos that were pushed instead of cloned. Then ask origin.
+// The branch that happens to be checked out is the last resort, not the answer.
+async function defaultBranchOf(root: string, current: string, hasRemote: boolean): Promise<string> {
+  const known = await quiet(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]));
+  if (known) return known.replace(/^origin\//, "");
+  if (hasRemote) {
+    const asked = await quiet(git(root, ["ls-remote", "--symref", "origin", "HEAD"], 8_000));
+    const name = asked.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m)?.[1];
+    if (name) return name;
+  }
+  for (const name of ["main", "master"])
+    for (const ref of [`refs/remotes/origin/${name}`, `refs/heads/${name}`]) if (await hasRef(root, ref)) return name;
+  return current || "main";
+}
+
+export const hasRef = async (root: string, ref: string) =>
+  (await quiet(git(root, ["rev-parse", "--verify", "--quiet", ref]))) !== "";
+
 // undefined: not a git repo, or one without a commit.
 export async function repoInfo(dir: string): Promise<RepoInfo | undefined> {
   const common = await quiet(git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]));
   if (!common || basename(common) !== ".git") return undefined;
   const root = dirname(common);
-  const [head, originHead, remote, trees, status, commit] = await Promise.all([
+  const [head, remote, trees, status, commit] = await Promise.all([
     quiet(git(root, ["branch", "--show-current"])),
-    quiet(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])),
     quiet(git(root, ["remote", "get-url", "origin"])),
     quiet(git(root, ["worktree", "list", "--porcelain"])),
     quiet(git(root, ["status", "--porcelain"])),
@@ -172,9 +194,10 @@ export async function repoInfo(dir: string): Promise<RepoInfo | undefined> {
   return {
     root,
     currentBranch: head,
-    defaultBranch: originHead.replace(/^origin\//, "") || head || "main",
+    defaultBranch: await defaultBranchOf(root, head, remote !== ""),
     github: githubName(remote),
-    worktrees: parseWorktrees(trees),
+    // Git still lists a workspace whose folder was deleted by hand.
+    worktrees: parseWorktrees(trees).filter((w) => existsSync(w.path)),
     changed: status ? status.split("\n").length : 0,
   };
 }
@@ -186,7 +209,7 @@ export function parseBranches(out: string, skip: string[]): Extract<WorkItem, { 
   const rows: Extract<WorkItem, { kind: "branch" }>[] = [];
   for (const r of refs) {
     const branch = r.replace(/^refs\/(heads|remotes\/origin)\//, "");
-    if (seen.has(branch)) continue;
+    if (seen.has(branch) || isForkBranch(branch)) continue;
     seen.add(branch);
     rows.push({ kind: "branch", branch, local: local.has(branch) });
   }

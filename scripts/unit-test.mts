@@ -15,7 +15,7 @@ import {
   versionAtLeast,
   warpTabConfig,
 } from "../src/lib/format.ts";
-import { createArgs, errorText, findWorkspace } from "../src/lib/orca.ts";
+import { createArgs, errorText, findWorkspace, prepare } from "../src/lib/orca.ts";
 import {
   autoName,
   cloudLink,
@@ -498,6 +498,10 @@ t("work: orca arguments and existing workspaces", () => {
   assert.equal(findWorkspace(PR, repo)?.path, "/w/pr-230");
   assert.equal(findWorkspace(ISSUE, repo)?.path, "/w/92-lon-charts-follow");
   assert.equal(findWorkspace({ kind: "new" }, repo), undefined);
+  assert.equal(findWorkspace(PR, repo)?.main, false);
+  assert.equal(findWorkspace({ kind: "branch", branch: "main", local: true }, repo)?.main, true);
+  const again = { ...repo, worktrees: [{ path: "/w/92-lon-charts-follow-2", branch: "x" }] };
+  assert.ok(findWorkspace(ISSUE, again), "a name Orca numbered is still found");
   assert.equal(errorText('{"ok":false,"error":{"message":"No repo"}}'), "No repo");
   assert.equal(errorText("plain"), "plain");
 });
@@ -525,6 +529,14 @@ t("quick starts: place, opens and issues survive a save", () => {
 
 t("work: text and code from strangers never skip permissions", () => {
   const fork: WorkItem = { ...PR, fork: true } as WorkItem;
+  assert.deepEqual(limits({ kind: "branch", branch: "fork-pr/230", local: true }, false, false), {
+    plan: true,
+    safe: true,
+  });
+  assert.deepEqual(
+    parseBranches("refs/heads/fork-pr/230\nrefs/heads/a", []).map((b) => b.branch),
+    ["a"],
+  );
   assert.deepEqual(limits(fork, false, false), { plan: true, safe: true });
   assert.deepEqual(limits(PR, true, true), { plan: true, safe: false });
   assert.deepEqual(limits(ISSUE, true, true), { plan: true, safe: false });
@@ -532,7 +544,7 @@ t("work: text and code from strangers never skip permissions", () => {
   assert.deepEqual(limits({ kind: "new" }, true, true), { plan: false, safe: false });
   assert.equal(repoOfUrl(ISSUE.url), "me/tickets");
   const repo = { root: "/r", defaultBranch: "main", currentBranch: "main", changed: 0, worktrees: [] };
-  assert.match(createArgs(fork, repo, "pr-230", "pr-230").join(" "), /--branch pr-230 .*--setup skip$/);
+  assert.match(createArgs(fork, repo, "pr-230", "pr-230").join(" "), /--branch fork-pr\/230 .*--setup skip$/);
 });
 
 // Real git, in a throwaway repo.
@@ -559,6 +571,42 @@ t("work: text and code from strangers never skip permissions", () => {
     const info = await repoInfo(join(dir, "x"));
     assert.equal(basename(info!.root), "app", "a workspace leads back to its repo");
     assert.equal(info!.worktrees.length, 2);
+    rmSync(join(dir, "x"), { recursive: true });
+    assert.equal((await repoInfo(app))!.worktrees.length, 1, "a deleted folder isn't a workspace");
+
+    // Pushed, not cloned, and on a feature branch: the default is still main.
+    g(app, "push", "-q", "origin", "main");
+    try {
+      g(app, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+    } catch {
+      // wasn't set
+    }
+    g(app, "checkout", "-q", "-b", "feat/y");
+    const repo = (await repoInfo(app))!;
+    assert.equal(repo.defaultBranch, "main");
+
+    // An older local branch: made from itself, then moved forward. Never from origin.
+    const sha = (ref: string) => g(app, "rev-parse", ref).toString().trim();
+    g(app, "commit", "-q", "--allow-empty", "-m", "3");
+    g(app, "push", "-q", "origin", "feat/y");
+    g(app, "checkout", "-q", "main");
+    g(app, "branch", "-f", "feat/y", "main");
+    const y: WorkItem = { kind: "branch", branch: "feat/y", local: true };
+    assert.deepEqual(await prepare(y, repo), { base: "feat/y", update: "refs/remotes/origin/feat/y" });
+    g(app, "branch", "-D", "feat/y");
+    assert.deepEqual(await prepare(y, repo), { base: "origin/feat/y" });
+
+    // A fork: own commits on its local branch survive a second start.
+    g(app, "push", "-q", "origin", "origin/feat/y:refs/pull/7/head");
+    const f = { ...PR, number: 7, fork: true } as WorkItem;
+    assert.deepEqual(await prepare(f, repo), { base: "fork-pr/7" });
+    assert.equal(sha("fork-pr/7"), sha("origin/feat/y"));
+    g(app, "checkout", "-q", "fork-pr/7");
+    g(app, "commit", "-q", "--allow-empty", "-m", "mine");
+    g(app, "checkout", "-q", "main");
+    const mine = sha("fork-pr/7");
+    assert.deepEqual(await prepare(f, repo), { base: "fork-pr/7", update: "refs/convos/pr-7" });
+    assert.equal(sha("fork-pr/7"), mine);
     n++;
   } finally {
     rmSync(dir, { recursive: true, force: true });

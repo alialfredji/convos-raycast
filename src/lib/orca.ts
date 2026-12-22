@@ -1,8 +1,11 @@
 // Drives Orca through its own CLI. Node only, no Raycast imports.
 // Checked with Orca 1.4.319.
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 import {
+  forkBranch,
+  hasRef,
   newBase,
   realPath,
   repoInfo,
@@ -91,19 +94,21 @@ export interface Workspace {
   path: string;
   name: string;
   existed: boolean;
+  main?: boolean; // the main checkout: its branch is open there, so it isn't isolated
 }
 
 // The branch a workspace for this item is on, once made.
 const branchOf = (item: WorkItem) =>
-  item.kind === "branch" ? item.branch : item.kind === "pr" ? (item.fork ? `pr-${item.number}` : item.branch) : "";
+  item.kind === "branch" ? item.branch : item.kind === "pr" ? (item.fork ? forkBranch(item.number) : item.branch) : "";
 
 export function findWorkspace(item: WorkItem, repo: RepoInfo): Workspace | undefined {
   const branch = branchOf(item);
-  const name = item.kind === "issue" ? workspaceName(item, repo.root, []) : "";
+  // Orca adds -2 to a name that was used before.
+  const name = item.kind === "issue" && new RegExp(`^${workspaceName(item, repo.root, [])}(-\\d+)?$`);
   const w = repo.worktrees.find((w) =>
-    branch ? w.branch === branch : name && w.path !== repo.root && basename(w.path) === name,
+    branch ? w.branch === branch : name && w.path !== repo.root && name.test(basename(w.path)),
   );
-  return w && { path: w.path, name: basename(w.path), existed: true };
+  return w && { path: w.path, name: basename(w.path), existed: true, main: w.path === repo.root };
 }
 
 export function createArgs(item: WorkItem, repo: RepoInfo, name: string, base: string): string[] {
@@ -128,40 +133,63 @@ export function createArgs(item: WorkItem, repo: RepoInfo, name: string, base: s
   ];
 }
 
-async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace> {
+export interface Start {
+  base: string; // what the workspace is made from
+  update?: string; // newest known version, to move an older local branch to
+}
+
+// Fetches what is needed. An existing local branch is always its own base: Orca only opens the
+// real branch when the base is the same commit, and otherwise makes a copy named <branch>-2.
+export async function prepare(item: WorkItem, repo: RepoInfo): Promise<Start> {
   const git = (args: string[], timeoutMs = 30_000) => run("git", args, { cwd: repo.root, timeoutMs });
   const branch = branchOf(item);
-  let base: string;
-  if (item.kind === "pr" && item.fork) {
-    await git(["fetch", "origin", `+refs/pull/${item.number}/head:refs/heads/${branch}`]);
-    base = branch;
-  } else if (branch) {
-    const remote = `refs/remotes/origin/${branch}`;
-    const fetched = git(["fetch", "origin", `+refs/heads/${branch}:${remote}`]);
-    // A branch that only exists here has nothing to fetch.
-    if (item.kind === "branch" && item.local) await fetched.catch(() => undefined);
-    else await fetched;
-    base = await git(["rev-parse", "--verify", remote]).then(
-      () => `origin/${branch}`,
-      () => branch,
-    );
-  } else {
+  if (!branch) {
     // Offline is fine: start from what we have.
     await git(["fetch", "origin", repo.defaultBranch], 8_000).catch(() => undefined);
-    base = await newBase(repo.root, repo.defaultBranch);
+    return { base: await newBase(repo.root, repo.defaultBranch) };
   }
-  const branches = item.kind === "new" ? (await listBranches(repo.root, [])).map((b) => b.branch) : [];
+  const local = await hasRef(repo.root, `refs/heads/${branch}`);
+  const fork = item.kind === "pr" && item.fork;
+  // Never fetch into the local branch itself: it can hold commits of your own.
+  const from = fork ? `refs/pull/${item.number}/head` : `refs/heads/${branch}`;
+  const to = fork ? `refs/convos/pr-${item.number}` : `refs/remotes/origin/${branch}`;
+  await git(["fetch", "origin", `+${from}:${to}`]).catch((e) => {
+    // A branch that only exists here has nothing to fetch.
+    if (!local) throw e;
+  });
+  const update = (await hasRef(repo.root, to)) ? to : undefined;
+  if (local) return { base: branch, update };
+  if (!fork) return { base: `origin/${branch}` };
+  await git(["branch", "--no-track", branch, to]);
+  return { base: branch };
+}
+
+// Without Orca (for the terminal), plain git makes the same kind of workspace.
+export async function addWithGit(repo: RepoInfo, name: string, branch: string, base: string): Promise<string> {
+  const path = join(homedir(), "workspaces", basename(repo.root), name);
+  const local = branch && (await hasRef(repo.root, `refs/heads/${branch}`));
+  const what = local ? [path, branch] : ["-b", branch || name, path, base];
+  await run("git", ["worktree", "add", ...(branch ? [] : ["--no-track"]), ...what], { cwd: repo.root });
+  return path;
+}
+
+async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace> {
+  const branch = branchOf(item);
+  const { base, update } = await prepare(item, repo);
+  const branches = branch ? [] : (await listBranches(repo.root, [])).map((b) => b.branch);
   const name = workspaceName(item, repo.root, takenNames(repo.worktrees, branches));
-  const r = await orca<{ worktree: { path: string; displayName?: string } }>(
+  let path: string;
+  if (orcaBin()) {
     // Not --activate: that shows the workspace before its first tab can take text.
-    createArgs(item, repo, name, base),
-    120_000,
-  );
-  const { path } = r.worktree;
-  // An older local copy of the branch: bring it up to date when that is safe.
-  if (branch && base.startsWith("origin/"))
-    await run("git", ["merge", "--ff-only", base], { cwd: path }).catch(() => undefined);
-  return { path, name: r.worktree.displayName || name, existed: false };
+    const r = await orca<{ worktree: { path: string } }>(createArgs(item, repo, name, base), 120_000);
+    path = r.worktree.path;
+  } else path = await addWithGit(repo, name, branch, base);
+  const actual = (await run("git", ["branch", "--show-current"], { cwd: path })).trim();
+  if (branch && actual !== branch)
+    throw new Error(`The workspace is on ${actual}, not on ${branch}. Remove it in Orca before you try again.`);
+  // Only forward. Commits of your own stay, and then nothing is moved.
+  if (update) await run("git", ["merge", "--ff-only", update], { cwd: path }).catch(() => undefined);
+  return { path, name: basename(path), existed: false };
 }
 
 // Makes the workspace, or finds the one that is already there.
@@ -169,8 +197,10 @@ export async function openWorkspace(item: WorkItem, dir: string): Promise<Worksp
   const repo = await repoInfo(dir);
   if (!repo) throw new Error("This folder isn't a git repo with a commit, so it can't have workspaces.");
   const found = findWorkspace(item, repo);
-  await ensureRunning();
-  await ensureProject(repo.root, "git");
+  if (orcaBin()) {
+    await ensureRunning();
+    await ensureProject(repo.root, "git");
+  }
   if (found) return found;
   return makeWorkspace(item, repo);
 }
@@ -194,7 +224,11 @@ export async function startInOrca(
     message = `Started in Orca, in ${basename(dir)}`;
   } else {
     const w = await openWorkspace(item, dir);
-    if (!w.existed) {
+    if (w.main) {
+      // Its branch is open in the main folder, so git can't open it a second time.
+      await newTab(w.path, command);
+      message = `Started directly in ${w.name}, because that branch is open there`;
+    } else if (!w.existed) {
       if (!(await typeInFirstTab(w.path, command))) await newTab(w.path, command);
       message = `Started ${w.name} in Orca`;
     } else if (hasOwnMessage || (await terminals(w.path)).length === 0) {
@@ -203,7 +237,8 @@ export async function startInOrca(
     } else {
       message = `${w.name} was already open in Orca`;
     }
-    await orca(["worktree", "activate", ...at(w.path)]);
+    // The session runs already. Failing here would make you start it twice.
+    await orca(["worktree", "activate", ...at(w.path)]).catch(() => undefined);
   }
   await run("/usr/bin/open", [APP]).catch(() => undefined);
   return message;
