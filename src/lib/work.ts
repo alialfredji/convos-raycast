@@ -127,9 +127,15 @@ const FORK = "fork-pr/";
 export const forkBranch = (n: number) => `${FORK}${n}`;
 export const isForkBranch = (branch: string) => branch.startsWith(FORK);
 
-export function limits(item: WorkItem, readFirst: boolean, publicRepo: boolean): { plan: boolean; safe: boolean } {
+// `inFork`: the folder it starts in is on a fork's branch, however you got there.
+export function limits(
+  item: WorkItem,
+  readFirst: boolean,
+  publicRepo: boolean,
+  inFork = false,
+): { plan: boolean; safe: boolean } {
   // The branch a fork left behind here is still a stranger's code.
-  const fork = (item.kind === "pr" && item.fork) || (item.kind === "branch" && isForkBranch(item.branch));
+  const fork = inFork || (item.kind === "pr" && item.fork) || (item.kind === "branch" && isForkBranch(item.branch));
   const reads = readFirst && (item.kind === "pr" || item.kind === "issue");
   return { plan: fork || (reads && publicRepo), safe: fork };
 }
@@ -173,6 +179,15 @@ async function defaultBranchOf(root: string, current: string, hasRemote: boolean
   for (const name of ["main", "master"])
     for (const ref of [`refs/remotes/origin/${name}`, `refs/heads/${name}`]) if (await hasRef(root, ref)) return name;
   return current || "main";
+}
+
+export const inForkWorkspace = async (dir: string) => isForkBranch(await quiet(git(dir, ["branch", "--show-current"])));
+
+// Hooks in a folder of the repo itself (husky does this) come from the checked-out code, so a
+// fork could bring its own and git would run them while making the workspace.
+export async function hooksFromCode(root: string): Promise<boolean> {
+  const path = await quiet(git(root, ["config", "--get", "core.hooksPath"]));
+  return path !== "" && !path.startsWith("/") && !path.startsWith("~");
 }
 
 export const hasRef = async (root: string, ref: string) =>

@@ -10,6 +10,7 @@ import type { Convo, TerminalApp } from "./types";
 import {
   cloudLink,
   firstMessage,
+  inForkWorkspace,
   isPublic,
   limits,
   repoInfo,
@@ -150,6 +151,9 @@ export async function resumeWhereStarted(c: Convo, terminal: TerminalApp, pref =
   }
 }
 
+// --safe-mode leaves out the CLAUDE.md, hooks and MCP servers in a fork's code.
+const safely = (l: Launcher): Launcher => ({ ...l, run: `${l.run ?? "claude"} --safe-mode` });
+
 // New session: a terminal launcher types its command in the folder; a Claude app
 // launcher opens the app's own link.
 export async function startSession(
@@ -165,8 +169,10 @@ export async function startSession(
     return { message: `Opening ${l.title}` };
   }
   const app = terminalFor(l, terminal);
-  await runInTerminal(dir, buildCommand(l, mode, message), app, { file: "convos-new", name: "Convos new session" });
-  return { message: `Starting ${l.title} in ${terminalLabel(app)}` };
+  const fork = await inForkWorkspace(dir);
+  const command = buildCommand(fork ? safely(l) : l, fork ? "plan" : mode, message);
+  await runInTerminal(dir, command, app, { file: "convos-new", name: "Convos new session" });
+  return { message: `Starting ${l.title} in ${terminalLabel(app)}${fork ? ", in plan mode" : ""}` };
 }
 
 export interface WorkRequest {
@@ -192,9 +198,9 @@ export async function startWork(r: WorkRequest): Promise<LaunchResult> {
   }
   const { item } = r;
   const reads = item.kind === "pr" || item.kind === "issue";
-  const limit = limits(item, r.readFirst, reads && r.readFirst && (await isPublic(repoOfUrl(item.url))));
-  // --safe-mode leaves out the fork's own CLAUDE.md, hooks and MCP servers.
-  const launcher = limit.safe ? { ...r.launcher, run: `${r.launcher.run ?? "claude"} --safe-mode` } : r.launcher;
+  const publicRepo = reads && r.readFirst && (await isPublic(repoOfUrl(item.url)));
+  const limit = limits(item, r.readFirst, publicRepo, item.kind === "folder" && (await inForkWorkspace(r.dir)));
+  const launcher = limit.safe ? safely(r.launcher) : r.launcher;
   const command = buildCommand(launcher, limit.plan ? "plan" : r.mode, message);
   const note = limit.plan && r.mode !== "plan" ? ", in plan mode" : "";
   if (r.place === "orca") return { message: await startInOrca(r.item, r.dir, command, r.message.trim() !== "") };

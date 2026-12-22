@@ -21,6 +21,8 @@ import {
   cloudLink,
   firstMessage,
   githubName,
+  hooksFromCode,
+  inForkWorkspace,
   issueSource,
   limits,
   nameSlug,
@@ -542,6 +544,7 @@ t("work: text and code from strangers never skip permissions", () => {
   assert.deepEqual(limits(ISSUE, true, true), { plan: true, safe: false });
   assert.deepEqual(limits(ISSUE, true, false), { plan: false, safe: false });
   assert.deepEqual(limits({ kind: "new" }, true, true), { plan: false, safe: false });
+  assert.deepEqual(limits({ kind: "folder" }, false, false, true), { plan: true, safe: true });
   assert.equal(repoOfUrl(ISSUE.url), "me/tickets");
   const repo = { root: "/r", defaultBranch: "main", currentBranch: "main", changed: 0, worktrees: [] };
   assert.match(createArgs(fork, repo, "pr-230", "pr-230").join(" "), /--branch fork-pr\/230 .*--setup skip$/);
@@ -607,6 +610,15 @@ t("work: text and code from strangers never skip permissions", () => {
     const mine = sha("fork-pr/7");
     assert.deepEqual(await prepare(f, repo), { base: "fork-pr/7", update: "refs/convos/pr-7" });
     assert.equal(sha("fork-pr/7"), mine);
+
+    assert.equal(await inForkWorkspace(app), false);
+    g(app, "checkout", "-q", "fork-pr/7");
+    assert.equal(await inForkWorkspace(app), true);
+    assert.equal(await inForkWorkspace(dir), false, "not a repo");
+    g(app, "config", "core.hooksPath", "/my/hooks");
+    assert.equal(await hooksFromCode(app), false);
+    g(app, "config", "core.hooksPath", ".husky/_");
+    assert.equal(await hooksFromCode(app), true);
     n++;
   } finally {
     rmSync(dir, { recursive: true, force: true });

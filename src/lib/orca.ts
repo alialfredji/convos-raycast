@@ -6,6 +6,8 @@ import { basename, join } from "node:path";
 import {
   forkBranch,
   hasRef,
+  hooksFromCode,
+  isForkBranch,
   newBase,
   realPath,
   repoInfo,
@@ -175,6 +177,8 @@ export async function addWithGit(repo: RepoInfo, name: string, branch: string, b
 
 async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace> {
   const branch = branchOf(item);
+  if (isForkBranch(branch) && (await hooksFromCode(repo.root)))
+    throw new Error("This repo runs git hooks from its own code, so a fork could run commands here. Use the cloud.");
   const { base, update } = await prepare(item, repo);
   const branches = branch ? [] : (await listBranches(repo.root, [])).map((b) => b.branch);
   const name = workspaceName(item, repo.root, takenNames(repo.worktrees, branches));
@@ -188,7 +192,10 @@ async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace>
   if (branch && actual !== branch)
     throw new Error(`The workspace is on ${actual}, not on ${branch}. Remove it in Orca before you try again.`);
   // Only forward. Commits of your own stay, and then nothing is moved.
-  if (update) await run("git", ["merge", "--ff-only", update], { cwd: path }).catch(() => undefined);
+  if (update)
+    await run("git", ["-c", "core.hooksPath=/dev/null", "merge", "--ff-only", update], { cwd: path }).catch(
+      () => undefined,
+    );
   return { path, name: basename(path), existed: false };
 }
 
