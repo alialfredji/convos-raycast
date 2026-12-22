@@ -31,7 +31,8 @@ import {
   type PermissionMode,
 } from "./lib/launchers";
 import { prefs } from "./lib/prefs";
-import { QuickStartForm, QuickStartLaunch } from "./components/quick-start";
+import { QuickStartLaunch } from "./components/quick-start";
+import { QuickStartForm } from "./components/quick-start-form";
 import { editLaunchers, useLaunchers } from "./components/use-launchers";
 
 const HOME = homedir();

@@ -22,17 +22,18 @@ Then open Raycast and run **Search AI Sessions**.
 - **Search AI Sessions**: list grouped by day, filter by tool or by where it opens, preview of the latest exchange. Type a description and the top row asks Claude to find it.
 - **Find AI Session with Claude**: type what you remember. Claude searches your sessions and lists the best matches, each with a line on why.
 - **New AI Session**: pick a folder, then how to start: a terminal command or the Claude app.
+- **Start Work**: start a session in its own workspace, from scratch or from a pull request, issue or branch. Opens in [Orca](https://github.com/stablyai/orca), your terminal or Claude Code in the cloud.
 - **Quick Starts**: a saved folder and way to start, launched in one step. Each one can get its own alias and hotkey.
 - **Resume Last Conversation**: reopens the newest conversation, no window.
 
 Main keys in search:
 
-| Key | Action |
-|---|---|
-| `↵` | Resume where it started |
+| Key  | Action                         |
+| ---- | ------------------------------ |
+| `↵`  | Resume where it started        |
 | `⌘↵` | Resume in the terminal instead |
-| `⌘Y` | Read the full conversation |
-| `⌘J` | Ask Claude to find it |
+| `⌘Y` | Read the full conversation     |
+| `⌘J` | Ask Claude to find it          |
 
 ## How it works
 

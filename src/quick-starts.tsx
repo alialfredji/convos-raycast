@@ -11,7 +11,10 @@ import {
   quickStartLink,
   short,
   useQuickStarts,
-} from "./components/quick-start";
+} from "./components/quick-start-form";
+import { QuickStartLaunch } from "./components/quick-start";
+import { StartWork, placeOf } from "./components/start-work";
+import { PLACES } from "./lib/work";
 import { useLaunchers } from "./components/use-launchers";
 
 export default function Command() {
@@ -68,7 +71,14 @@ export default function Command() {
           const dir = fullPath(q.folder);
           const missing = !isDir(dir);
           const mode = q.permission ?? defaultPermission;
-          const where = !l ? "" : isDesktop(l) ? "Claude app" : terminalLabel(terminalFor(l, terminal));
+          const place = placeOf(q);
+          const where = !l
+            ? ""
+            : isDesktop(l)
+              ? "Claude app"
+              : place === "terminal"
+                ? terminalLabel(terminalFor(l, terminal))
+                : PLACES.find((p) => p.value === place)?.title;
           return (
             <List.Item
               key={q.id}
@@ -92,11 +102,13 @@ export default function Command() {
               actions={
                 <ActionPanel title={q.title}>
                   <ActionPanel.Section>
-                    {l && (
-                      <Action
-                        title="Start Now"
-                        icon={Icon.Play}
-                        onAction={() => L.start(l, dir, mode, q.message ?? "")}
+                    {l && <Action.Push title="Start Now" icon={Icon.Play} target={<QuickStartLaunch id={q.id} />} />}
+                    {l && !isDesktop(l) && !missing && (
+                      <Action.Push
+                        title="Start from PR, Issue or Branch…"
+                        icon={Icon.List}
+                        shortcut={{ modifiers: ["cmd"], key: "return" }}
+                        target={<StartWork quickStart={q} />}
                       />
                     )}
                     <Action.CreateQuicklink

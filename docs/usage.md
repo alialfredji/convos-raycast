@@ -2,19 +2,19 @@
 
 ## Keyboard shortcuts in Search AI Sessions
 
-| Key | Action |
-|---|---|
-| `↵` | Resume where it started |
-| `⌘↵` | Resume in the terminal instead |
-| `⌥↵` | Open in Claude desktop app (Claude Code sessions) |
-| `⌘Y` | Read the full conversation |
-| `⌘F` | Search inside conversations (full text) |
-| `⌘⇧C` | Copy resume command |
-| `⌘⌥C` | Copy session ID |
-| `⌘⇧O` | Open folder in VS Code |
-| `⌘⇧F` | Show folder in Finder |
-| `⌘R` | Reload |
-| `⌘J` | Ask Claude to find it |
+| Key   | Action                                            |
+| ----- | ------------------------------------------------- |
+| `↵`   | Resume where it started                           |
+| `⌘↵`  | Resume in the terminal instead                    |
+| `⌥↵`  | Open in Claude desktop app (Claude Code sessions) |
+| `⌘Y`  | Read the full conversation                        |
+| `⌘F`  | Search inside conversations (full text)           |
+| `⌘⇧C` | Copy resume command                               |
+| `⌘⌥C` | Copy session ID                                   |
+| `⌘⇧O` | Open folder in VS Code                            |
+| `⌘⇧F` | Show folder in Finder                             |
+| `⌘R`  | Reload                                            |
+| `⌘J`  | Ask Claude to find it                             |
 
 ## Ask Claude
 
@@ -48,6 +48,36 @@ Launchers live in `launchers.json` in the extension's support folder. `⌘E` on 
 Terminal launchers type the command in your own shell, so aliases and functions work.
 Claude app launchers use the app's own links (`claude://code/new?folder=…&q=…`, `claude://cowork/new?…`, `claude://claude.ai/new?surface=chat`). They aren't documented, so an app update could change them. Permissions don't apply there.
 
+## Start Work
+
+Starts a session in its own workspace: a separate folder with its own branch, so sessions never touch each other's files.
+Projects are your Quick Starts. Switch with the dropdown (`⌘P`).
+
+| Row                   | What happens                                                                     |
+| --------------------- | -------------------------------------------------------------------------------- |
+| New Workspace         | New branch from the default branch. Type a name, or get one like `home-23-dec-1` |
+| Work Directly on main | The folder itself. Not isolated                                                  |
+| Pull Requests         | A workspace on the pull request's own branch                                     |
+| Issues                | A new workspace linked to the issue                                              |
+| Branches              | A workspace on that existing branch                                              |
+
+If a pull request, issue or branch already has a workspace, that one opens.
+
+| Key  | Action                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------- |
+| `↵`  | Start in the default place (Orca, unless you change Open New Work In or the Quick Start) |
+| `⌘M` | Write a first message, then start                                                        |
+| `⌥↵` | Start in Claude Code in the cloud                                                        |
+| `⌘T` | Start in the terminal                                                                    |
+| `⌘O` | Open the pull request or issue on GitHub                                                 |
+
+- **First message:** none, except for pull requests and issues. There Claude reads it, says what it is about and asks what you need
+  before it changes anything. Turn that off with "Read it first and ask me" in the preferences.
+- **Base:** the newest default branch on origin, or your local one when it has commits you haven't pushed. Uncommitted files stay behind.
+- **Orca:** projects are added to Orca the first time. Workspaces are always made through Orca's CLI, also for the terminal.
+- **Cloud:** opens claude.ai/code with the repo and message filled in. You press send. It only sees what is on GitHub.
+- **Pull requests and issues** need the `gh` CLI, logged in.
+
 ## Quick Starts
 
 A Quick Start is a folder, a launcher and permissions saved under one name. Launching one skips every step.
@@ -58,18 +88,20 @@ A Quick Start is a folder, a launcher and permissions saved under one name. Laun
 - Edit (`⌘E`), duplicate (`⌘D`), reorder, delete (`⌃X`). Edits keep the id, so the quicklink and hotkey keep working.
 - Deleting a Quick Start can't remove its quicklink (Raycast has no API for that). Using a stale one says so; delete it in Raycast.
 - A missing folder shows "Create Folder and Start".
+- Open In: Orca, the terminal or the cloud. Start From: a new workspace each time, the folder itself, or the Start Work list.
+- Issues From: for tickets kept in another repo, e.g. `me/tickets label:app`.
 
 Saved in `quickstarts.json` in the extension's support folder, next to `launchers.json`. The quicklink opens
 `raycast://extensions/alialfredji/convos/new-session?launchContext={"quickStart":"<id>"}`.
 
 ## Where Enter goes
 
-| Started in | Enter does |
-|---|---|
+| Started in                   | Enter does                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------- |
 | Terminal (`entrypoint: cli`) | New Warp tab (else iTerm, else Terminal) in the folder, runs the tool's resume command |
-| Orca (`entrypoint: orca`) | `orca terminal create --worktree path:<dir> --command …`; falls back to the terminal |
-| Claude desktop, Code tab | `claude://code/session_…` (or `claude://resume?session=<id>`) |
-| VS Code (`claude-vscode`) | Opens the folder, then `vscode://anthropic.claude-code/open?session=<id>` |
-| Script runs (`claude -p`) | Hidden unless "Show script runs" is on |
+| Orca (`entrypoint: orca`)    | `orca terminal create --worktree path:<dir> --command …`; falls back to the terminal   |
+| Claude desktop, Code tab     | `claude://code/session_…` (or `claude://resume?session=<id>`)                          |
+| VS Code (`claude-vscode`)    | Opens the folder, then `vscode://anthropic.claude-code/open?session=<id>`              |
+| Script runs (`claude -p`)    | Hidden unless "Show script runs" is on                                                 |
 
 Warp: each resume rewrites `~/.warp/tab_configs/convos-resume.toml` and opens `warp://tab_config/convos-resume`. That file also shows in Warp's `+` menu.

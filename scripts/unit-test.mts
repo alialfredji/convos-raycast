@@ -15,6 +15,23 @@ import {
   versionAtLeast,
   warpTabConfig,
 } from "../src/lib/format.ts";
+import { createArgs, errorText, findWorkspace } from "../src/lib/orca.ts";
+import {
+  autoName,
+  cloudLink,
+  firstMessage,
+  githubName,
+  issueSource,
+  nameSlug,
+  newBase,
+  parseBranches,
+  parseIssues,
+  parsePrs,
+  parseWorktrees,
+  repoInfo,
+  workspaceName,
+  type WorkItem,
+} from "../src/lib/work.ts";
 import type { Convo, Turn } from "../src/lib/types.ts";
 import {
   DEFAULT_LAUNCHERS,
@@ -34,9 +51,10 @@ import {
   uniqueId,
   upsertQuickStart,
 } from "../src/lib/quickstarts.ts";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -107,7 +125,10 @@ t("preview starts at your last message and skips tool-only turns", () => {
     previewTurns(turns).map((x) => x.text),
     ["new question", "b", "c", "d"],
   );
-  assert.deepEqual(previewTurns([{ role: "assistant", text: "only" }]).map((x) => x.text), ["only"]);
+  assert.deepEqual(
+    previewTurns([{ role: "assistant", text: "only" }]).map((x) => x.text),
+    ["only"],
+  );
   assert.deepEqual(previewTurns([]), []);
 });
 
@@ -117,12 +138,17 @@ t("markdown from transcripts is escaped", () => {
 });
 
 t("transcript keeps the newest turns within budget", () => {
-  const turns: Turn[] = Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `m${i} ${"x".repeat(100)}` }));
+  const turns: Turn[] = Array.from({ length: 50 }, (_, i) => ({
+    role: i % 2 ? "assistant" : "user",
+    text: `m${i} ${"x".repeat(100)}`,
+  }));
   const md = transcriptMarkdown(convo(), turns, 1000);
   assert.ok(md.includes("m49"));
   assert.ok(!md.includes("m0 "));
   assert.ok(md.includes("Showing the last"));
-  const tools = transcriptMarkdown(convo(), [{ role: "assistant", text: "", tools: [{ name: "Read", input: { file_path: "/a" } }] }]);
+  const tools = transcriptMarkdown(convo(), [
+    { role: "assistant", text: "", tools: [{ name: "Read", input: { file_path: "/a" } }] },
+  ]);
   assert.ok(tools.includes("Tools: Read: /a"));
 });
 
@@ -156,7 +182,6 @@ t("error summary skips bun source dump", () => {
   assert.equal(errorSummary("", "Command failed"), "Command failed");
 });
 
-
 // ── new sessions ────────────────────────────────────────────────────────────
 const launchers = parseLaunchers(JSON.stringify(DEFAULT_LAUNCHERS)).launchers;
 const byTitle = (t: string) => launchers.find((l) => l.title === t) as Launcher;
@@ -178,7 +203,13 @@ t("default launchers parse", () => {
 
 t("bad launcher entries are reported, not fatal", () => {
   const r = parseLaunchers(
-    JSON.stringify([{ title: "A", run: "a" }, { run: "x" }, { title: "B", in: "moon" }, { title: "C" }, { title: "A", run: "b" }]),
+    JSON.stringify([
+      { title: "A", run: "a" },
+      { run: "x" },
+      { title: "B", in: "moon" },
+      { title: "C" },
+      { title: "A", run: "b" },
+    ]),
   );
   assert.deepEqual(
     r.launchers.map((l) => l.id),
@@ -210,7 +241,10 @@ t("Claude app links", () => {
     "claude://code/new?folder=%2FUsers%2Fa%2Fdev%2Fmy%20app&q=fix%20it",
   );
   assert.equal(desktopLink(byTitle("Cowork in the Claude App"), "/x"), "claude://cowork/new?folder=%2Fx");
-  assert.equal(desktopLink(byTitle("New Chat in the Claude App"), "/x", "hi"), "claude://claude.ai/new?surface=chat&q=hi");
+  assert.equal(
+    desktopLink(byTitle("New Chat in the Claude App"), "/x", "hi"),
+    "claude://claude.ai/new?surface=chat&q=hi",
+  );
 });
 
 t("temp folders are dropped", () => {
@@ -243,13 +277,25 @@ t("typed paths complete from disk", () => {
     }
     writeFileSync(join(home, "dev/work/api-notes.txt"), "");
     const q = pathQuery("~/dev/work/a", home)!;
-    assert.deepEqual(q.completions.map((p) => tildify(p, home)), ["~/dev/work/api", "~/dev/work/api-jira"]);
+    assert.deepEqual(
+      q.completions.map((p) => tildify(p, home)),
+      ["~/dev/work/api", "~/dev/work/api-jira"],
+    );
     assert.equal(q.exists, false);
     const exact = pathQuery("~/dev/work/api", home)!;
     assert.equal(exact.exists, true);
-    assert.deepEqual(exact.completions.map((p) => tildify(p, home)), ["~/dev/work/api-jira"]);
-    assert.deepEqual(pathQuery("~/dev/", home)!.completions.map((p) => tildify(p, home)), ["~/dev/work"]);
-    assert.deepEqual(pathQuery("~/dev/.h", home)!.completions.map((p) => tildify(p, home)), ["~/dev/.hidden"]);
+    assert.deepEqual(
+      exact.completions.map((p) => tildify(p, home)),
+      ["~/dev/work/api-jira"],
+    );
+    assert.deepEqual(
+      pathQuery("~/dev/", home)!.completions.map((p) => tildify(p, home)),
+      ["~/dev/work"],
+    );
+    assert.deepEqual(
+      pathQuery("~/dev/.h", home)!.completions.map((p) => tildify(p, home)),
+      ["~/dev/.hidden"],
+    );
     const fresh = pathQuery("~/dev/new-idea", home)!;
     assert.equal(fresh.exists || fresh.blocked, false);
     assert.equal(fresh.target, join(home, "dev/new-idea"));
@@ -341,5 +387,168 @@ t("quick starts: file is created once, an empty list stays empty", () => {
   assert.deepEqual(loadQuickStarts(file), { quickStarts: [], problems: [] });
   rmSync(dir, { recursive: true });
 });
+
+const PR: WorkItem = {
+  kind: "pr",
+  number: 230,
+  title: "App: scan entry",
+  branch: "agent/191-scan",
+  url: "https://github.com/me/app/pull/230",
+  draft: false,
+  fork: false,
+};
+const ISSUE: WorkItem = {
+  kind: "issue",
+  number: 92,
+  title: "Lön charts follow",
+  url: "https://github.com/me/tickets/issues/92",
+};
+const DEC = new Date(2026, 11, 23);
+
+t("work: names", () => {
+  assert.equal(nameSlug("  Lön: charts/one  "), "lon-charts-one");
+  assert.equal(nameSlug("!!!"), "");
+  assert.equal(autoName("/x/home", ["home-23-dec-1", "home-23-dec-2"], DEC), "home-23-dec-3");
+  assert.equal(workspaceName({ kind: "new", name: "Fix Login" }, "/x/home", []), "fix-login");
+  assert.equal(workspaceName({ kind: "new" }, "/x/home", [], DEC), "home-23-dec-1");
+  assert.equal(workspaceName(ISSUE, "/x/home", []), "92-lon-charts-follow");
+  assert.equal(workspaceName(PR, "/x/home", []), "pr-230");
+});
+
+t("work: first message only by itself for pull requests and issues", () => {
+  assert.equal(firstMessage({ kind: "new" }, "", true), "");
+  assert.equal(firstMessage({ kind: "new" }, " hi ", true), "hi");
+  assert.match(firstMessage(PR, "", true), /pull\/230 Tell me .* Change nothing until I answer\.$/);
+  assert.equal(firstMessage(PR, "", false), "");
+  assert.equal(firstMessage(ISSUE, "fix it", true), `Read this issue with its comments: ${ISSUE.url} Then: fix it`);
+  assert.equal(firstMessage(ISSUE, "fix it", false), "fix it");
+});
+
+t("work: cloud link", () => {
+  assert.equal(cloudLink("me/app", { kind: "new" }, ""), "https://claude.ai/code?repositories=me%2Fapp");
+  const u = new URL(cloudLink("me/app", { kind: "branch", branch: "a/b&c", local: false }, "do it"));
+  assert.equal(u.searchParams.get("prompt"), "Work on the branch a/b&c. do it");
+});
+
+t("work: parses git and gh output", () => {
+  assert.deepEqual(parseWorktrees("worktree /a b\nHEAD 1\nbranch refs/heads/x/y\n\nworktree /c\nHEAD 2\ndetached\n"), [
+    { path: "/a b", branch: "x/y" },
+    { path: "/c", branch: undefined },
+  ]);
+  for (const u of ["git@github.com:me/app.git", "https://github.com/me/app", "https://github.com/me/app.git\n"])
+    assert.equal(githubName(u), "me/app");
+  assert.equal(githubName("https://gitlab.com/me/app"), undefined);
+  assert.deepEqual(
+    parseBranches(
+      "refs/heads/a\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/a\nrefs/remotes/origin/b/c\nrefs/heads/main",
+      ["main"],
+    ),
+    [
+      { kind: "branch", branch: "a", local: true },
+      { kind: "branch", branch: "b/c", local: false },
+    ],
+  );
+  const pr = { number: 1, title: "T", headRefName: "b", url: "u", isDraft: true, isCrossRepository: false };
+  assert.deepEqual(parsePrs(JSON.stringify([pr]))[0], {
+    kind: "pr",
+    number: 1,
+    title: "T",
+    branch: "b",
+    url: "u",
+    draft: true,
+    fork: false,
+  });
+  assert.deepEqual(parseIssues('[{"number":2,"title":"I","url":"v"}]')[0], {
+    kind: "issue",
+    number: 2,
+    title: "I",
+    url: "v",
+  });
+});
+
+t("work: where issues come from", () => {
+  assert.deepEqual(issueSource(undefined, "me/app"), { repo: "me/app", labels: [] });
+  assert.deepEqual(issueSource("me/tickets label:project:app", "me/app"), {
+    repo: "me/tickets",
+    labels: ["project:app"],
+  });
+  assert.deepEqual(issueSource("label:x", "me/app"), { repo: "me/app", labels: ["x"] });
+  assert.equal(issueSource("", undefined), undefined);
+  assert.equal(issueSource("nonsense", "me/app"), undefined);
+});
+
+t("work: orca arguments and existing workspaces", () => {
+  const repo = {
+    root: "/r/app",
+    defaultBranch: "main",
+    currentBranch: "main",
+    changed: 0,
+    worktrees: [
+      { path: "/r/app", branch: "main" },
+      { path: "/w/pr-230", branch: "agent/191-scan" },
+      { path: "/w/92-lon-charts-follow", branch: "me/92-lon-charts-follow" },
+    ],
+  };
+  const a = createArgs(PR, repo, "pr-230", "origin/agent/191-scan").join(" ");
+  assert.match(a, /--base-branch origin\/agent\/191-scan --branch agent\/191-scan --pr 230 --no-parent$/);
+  const i = createArgs(ISSUE, repo, "n", "origin/main").join(" ");
+  assert.ok(i.includes(`--reference ${ISSUE.url}`) && !i.includes("--branch ") && !i.includes("--pr"));
+  assert.equal(findWorkspace(PR, repo)?.path, "/w/pr-230");
+  assert.equal(findWorkspace(ISSUE, repo)?.path, "/w/92-lon-charts-follow");
+  assert.equal(findWorkspace({ kind: "new" }, repo), undefined);
+  assert.equal(errorText('{"ok":false,"error":{"message":"No repo"}}'), "No repo");
+  assert.equal(errorText("plain"), "plain");
+});
+
+t("quick starts: place, opens and issues survive a save", () => {
+  const q = {
+    id: "a",
+    title: "A",
+    folder: "~/a",
+    launcher: "claude",
+    place: "cloud",
+    opens: "list",
+    issues: "me/t label:a",
+  };
+  const r = parseQuickStarts(JSON.stringify([q, { ...q, id: "b", place: "moon", opens: "x" }])).quickStarts;
+  assert.deepEqual(
+    [r[0].place, r[0].opens, r[0].issues, r[1].place, r[1].opens],
+    ["cloud", "list", "me/t label:a", undefined, undefined],
+  );
+  const dir = mkdtempSync(join(tmpdir(), "qs-"));
+  saveQuickStarts(join(dir, "q.json"), r);
+  assert.deepEqual(loadQuickStarts(join(dir, "q.json")).quickStarts, r);
+  rmSync(dir, { recursive: true });
+});
+
+// Real git, in a throwaway repo.
+{
+  const dir = mkdtempSync(join(tmpdir(), "work-"));
+  const g = (cwd: string, ...a: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+      cwd,
+      stdio: "pipe",
+    });
+  try {
+    g(dir, "init", "-q", "--bare", "-b", "main", "o.git");
+    g(dir, "clone", "-q", "o.git", "app");
+    const app = join(dir, "app");
+    assert.equal(await repoInfo(app), undefined, "no commit yet");
+    assert.equal(await repoInfo(dir), undefined, "not a repo");
+    g(app, "checkout", "-q", "-B", "main");
+    g(app, "commit", "-q", "--allow-empty", "-m", "1");
+    g(app, "push", "-q", "-u", "origin", "main");
+    assert.equal(await newBase(app, "main"), "origin/main");
+    g(app, "commit", "-q", "--allow-empty", "-m", "2");
+    assert.equal(await newBase(app, "main"), "main", "unpushed commits come along");
+    g(app, "worktree", "add", "-q", "-b", "x", join(dir, "x"));
+    const info = await repoInfo(join(dir, "x"));
+    assert.equal(basename(info!.root), "app", "a workspace leads back to its repo");
+    assert.equal(info!.worktrees.length, 2);
+    n++;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 console.log(`\n${n} tests passed`);

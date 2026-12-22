@@ -70,6 +70,25 @@
       ]
     },
     {
+      "name": "start-work",
+      "title": "Start Work",
+      "subtitle": "Convos",
+      "description": "Start an AI session in its own workspace: from scratch, a pull request, an issue or a branch. Opens in Orca, your terminal or Claude Code in the cloud.",
+      "mode": "view",
+      "keywords": [
+        "branch",
+        "claude",
+        "cloud",
+        "issue",
+        "new",
+        "orca",
+        "pull request",
+        "session",
+        "workspace",
+        "worktree"
+      ]
+    },
+    {
       "name": "quick-starts",
       "title": "Quick Starts",
       "subtitle": "convos",
@@ -180,6 +199,37 @@
           "value": "sonnet"
         }
       ]
+    },
+    {
+      "name": "workPlace",
+      "title": "Open New Work In",
+      "description": "Where Start Work and Quick Starts open. Each Quick Start can have its own. Without Orca, your terminal is used.",
+      "type": "dropdown",
+      "required": false,
+      "default": "orca",
+      "data": [
+        {
+          "title": "Orca",
+          "value": "orca"
+        },
+        {
+          "title": "Terminal",
+          "value": "terminal"
+        },
+        {
+          "title": "Claude Code in the Cloud",
+          "value": "cloud"
+        }
+      ]
+    },
+    {
+      "name": "readFirst",
+      "title": "Pull Requests and Issues",
+      "label": "Read it first and ask me",
+      "description": "Claude reads the pull request or issue, tells you what it is about and asks what you need. It changes nothing before you answer.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
     }
   ],
   "dependencies": {
