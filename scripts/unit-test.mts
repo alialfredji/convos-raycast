@@ -22,6 +22,7 @@ import {
   firstMessage,
   githubName,
   issueSource,
+  limits,
   nameSlug,
   newBase,
   parseBranches,
@@ -29,6 +30,7 @@ import {
   parsePrs,
   parseWorktrees,
   repoInfo,
+  repoOfUrl,
   workspaceName,
   type WorkItem,
 } from "../src/lib/work.ts";
@@ -519,6 +521,18 @@ t("quick starts: place, opens and issues survive a save", () => {
   saveQuickStarts(join(dir, "q.json"), r);
   assert.deepEqual(loadQuickStarts(join(dir, "q.json")).quickStarts, r);
   rmSync(dir, { recursive: true });
+});
+
+t("work: text and code from strangers never skip permissions", () => {
+  const fork: WorkItem = { ...PR, fork: true } as WorkItem;
+  assert.deepEqual(limits(fork, false, false), { plan: true, safe: true });
+  assert.deepEqual(limits(PR, true, true), { plan: true, safe: false });
+  assert.deepEqual(limits(ISSUE, true, true), { plan: true, safe: false });
+  assert.deepEqual(limits(ISSUE, true, false), { plan: false, safe: false });
+  assert.deepEqual(limits({ kind: "new" }, true, true), { plan: false, safe: false });
+  assert.equal(repoOfUrl(ISSUE.url), "me/tickets");
+  const repo = { root: "/r", defaultBranch: "main", currentBranch: "main", changed: 0, worktrees: [] };
+  assert.match(createArgs(fork, repo, "pr-230", "pr-230").join(" "), /--branch pr-230 .*--setup skip$/);
 });
 
 // Real git, in a throwaway repo.

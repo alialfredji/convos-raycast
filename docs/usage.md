@@ -73,6 +73,8 @@ If a pull request, issue or branch already has a workspace, that one opens.
 
 - **First message:** none, except for pull requests and issues. There Claude reads it, says what it is about and asks what you need
   before it changes anything. Turn that off with "Read it first and ask me" in the preferences.
+- **Public repos:** anyone can write there, so a session that reads an issue or pull request starts in plan mode, whatever
+  the Quick Start says. A pull request from a fork also asks first, and runs without the settings and setup script in its code.
 - **Base:** the newest default branch on origin, or your local one when it has commits you haven't pushed. Uncommitted files stay behind.
 - **Orca:** projects are added to Orca the first time. Workspaces are always made through Orca's CLI, also for the terminal.
 - **Cloud:** opens claude.ai/code with the repo and message filled in. You press send. It only sees what is on GitHub.

@@ -123,6 +123,8 @@ export function createArgs(item: WorkItem, repo: RepoInfo, name: string, base: s
     // A full link, because the issue can live in another repo.
     ...(item.kind === "issue" ? ["--reference", item.url] : []),
     "--no-parent",
+    // A fork's orca.yaml could run a stranger's setup script.
+    ...(item.kind === "pr" && item.fork ? ["--setup", "skip"] : []),
   ];
 }
 

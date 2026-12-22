@@ -121,6 +121,14 @@ export function firstMessage(item: WorkItem, own: string, readFirst: boolean): s
   return `${read} Tell me in a few short lines what it is about and where it stands. Then ask me what you need to know. Change nothing until I answer.`;
 }
 
+// Anyone can write in a public repo's issues and pull requests, and a fork holds a stranger's
+// code. Skipping permissions there would let that text or code act on this Mac.
+export function limits(item: WorkItem, readFirst: boolean, publicRepo: boolean): { plan: boolean; safe: boolean } {
+  const fork = item.kind === "pr" && item.fork;
+  const reads = readFirst && (item.kind === "pr" || item.kind === "issue");
+  return { plan: fork || (reads && publicRepo), safe: fork };
+}
+
 // Documented link: https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions
 // It has no field for a branch, so the message has to name it.
 export function cloudLink(github: string, item: WorkItem, message: string): string {
@@ -233,6 +241,16 @@ export function issueSource(text: string | undefined, github?: string): { repo: 
   const repo = first && !first.startsWith("label:") ? first : github;
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return undefined;
   return { repo, labels: words.filter((w) => w.startsWith("label:")).map((w) => w.slice(6)) };
+}
+
+export const repoOfUrl = (url: string) => url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\//)?.[1];
+
+// When GitHub can't tell, treat it as public: that is the careful answer.
+export async function isPublic(repo: string | undefined): Promise<boolean> {
+  if (!repo) return true;
+  const args = ["repo", "view", repo, "--json", "visibility", "-q", ".visibility"];
+  const v = await quiet(run("gh", args, { timeoutMs: 10_000 }));
+  return v !== "PRIVATE" && v !== "INTERNAL";
 }
 
 export async function listPrs(github: string) {

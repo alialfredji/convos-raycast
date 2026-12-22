@@ -7,7 +7,17 @@ import { appleScriptString, shellQuote, terminalLabel, warpTabConfig } from "./f
 import { buildCommand, desktopLink, isDesktop, terminalFor, type Launcher, type PermissionMode } from "./launchers.ts";
 import { openWorkspace, orcaBin, startInOrca } from "./orca.ts";
 import type { Convo, TerminalApp } from "./types";
-import { cloudLink, firstMessage, repoInfo, run, type Place, type WorkItem } from "./work.ts";
+import {
+  cloudLink,
+  firstMessage,
+  isPublic,
+  limits,
+  repoInfo,
+  repoOfUrl,
+  run,
+  type Place,
+  type WorkItem,
+} from "./work.ts";
 
 const openUrl = (target: string, app?: string) => run("/usr/bin/open", app ? ["-a", app, target] : [target]);
 
@@ -180,7 +190,13 @@ export async function startWork(r: WorkRequest): Promise<LaunchResult> {
     await openUrl(cloudLink(github, r.item, message));
     return { message: "Press send to start it in the cloud" };
   }
-  const command = buildCommand(r.launcher, r.mode, message);
+  const { item } = r;
+  const reads = item.kind === "pr" || item.kind === "issue";
+  const limit = limits(item, r.readFirst, reads && r.readFirst && (await isPublic(repoOfUrl(item.url))));
+  // --safe-mode leaves out the fork's own CLAUDE.md, hooks and MCP servers.
+  const launcher = limit.safe ? { ...r.launcher, run: `${r.launcher.run ?? "claude"} --safe-mode` } : r.launcher;
+  const command = buildCommand(launcher, limit.plan ? "plan" : r.mode, message);
+  const note = limit.plan && r.mode !== "plan" ? ", in plan mode" : "";
   if (r.place === "orca") return { message: await startInOrca(r.item, r.dir, command, r.message.trim() !== "") };
   const app = terminalFor(r.launcher, r.terminal);
   const config = { file: "convos-new", name: "Convos new session" };
@@ -190,5 +206,5 @@ export async function startWork(r: WorkRequest): Promise<LaunchResult> {
   }
   const w = await openWorkspace(r.item, r.dir);
   await runInTerminal(w.path, command, app, config);
-  return { message: `Started ${w.name} in ${terminalLabel(app)}` };
+  return { message: `Started ${w.name} in ${terminalLabel(app)}${note}` };
 }

@@ -1,4 +1,16 @@
-import { Action, ActionPanel, Color, Form, Icon, Keyboard, List, Toast, showHUD, showToast } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Color,
+  Form,
+  Icon,
+  Keyboard,
+  List,
+  Toast,
+  confirmAlert,
+  showHUD,
+  showToast,
+} from "@raycast/api";
 import { showFailureToast, useCachedPromise } from "@raycast/utils";
 import { basename } from "node:path";
 import { useMemo, useState } from "react";
@@ -40,6 +52,15 @@ export async function launchWork(
   opts: { place?: Place; message?: string; readFirst?: boolean } = {},
 ): Promise<boolean> {
   const p = prefs();
+  if (item.kind === "pr" && item.fork && (opts.place ?? placeOf(q)) !== "cloud") {
+    const ok = await confirmAlert({
+      title: `#${item.number} comes from a fork`,
+      message:
+        "Someone else's code goes in a folder on this Mac. Claude starts in plan mode, without the settings in that code.",
+      primaryAction: { title: "Start" },
+    });
+    if (!ok) return false;
+  }
   const toast = await showToast({ style: Toast.Style.Animated, title: "Starting…" });
   try {
     const r = await startWork({
