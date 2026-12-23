@@ -246,6 +246,11 @@ export function StartWork(props: { quickStart?: QuickStart }) {
     return t ? [...work, start] : [start, ...work];
   }, [repo.data, prs.data, issues.data, branches.data, text, dir]);
 
+  // Raycast keeps the row it selected first, also when a better one appears above it. So wait
+  // for the repo before showing rows, and point at the top row when the search changes.
+  const ready = !repo.isLoading || repo.data !== undefined;
+  const firstRow = ready ? sections.flatMap((s) => s.rows)[0]?.key : undefined;
+
   const actionsFor = (row: Row) => {
     if (!q || !launcher) return undefined;
     const start = (opts: LaunchOptions = {}, l = launcher) => launchWork(row.item, q, l, opts);
@@ -323,6 +328,7 @@ export function StartWork(props: { quickStart?: QuickStart }) {
     <List
       isLoading={L.isLoading || repo.isLoading || prs.isLoading || issues.isLoading || branches.isLoading}
       filtering={false}
+      selectedItemId={firstRow}
       searchText={text}
       onSearchTextChange={setText}
       navigationTitle={q ? `Start Work: ${q.title}` : "Start Work"}
@@ -350,6 +356,7 @@ export function StartWork(props: { quickStart?: QuickStart }) {
         />
       )}
       {q &&
+        ready &&
         sections.map((s) => (
           <List.Section key={s.title} title={s.title}>
             {s.rows.map((row) => (
