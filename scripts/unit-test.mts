@@ -15,22 +15,21 @@ import {
   versionAtLeast,
   warpTabConfig,
 } from "../src/lib/format.ts";
-import { createArgs, errorText, findWorkspace, prepare } from "../src/lib/orca.ts";
+import { createArgs, errorText, findWorkspace, openWorkspace, prepare } from "../src/lib/orca.ts";
 import {
   autoName,
   cloudLink,
+  cloudOnly,
   firstMessage,
   githubName,
-  hooksFromCode,
-  inForkWorkspace,
   issueSource,
-  limits,
   nameSlug,
   newBase,
   parseBranches,
   parseIssues,
   parsePrs,
   parseWorktrees,
+  readsWork,
   repoInfo,
   repoOfUrl,
   workspaceName,
@@ -529,26 +528,15 @@ t("quick starts: place, opens and issues survive a save", () => {
   rmSync(dir, { recursive: true });
 });
 
-t("work: text and code from strangers never skip permissions", () => {
-  const fork: WorkItem = { ...PR, fork: true } as WorkItem;
-  assert.deepEqual(limits({ kind: "branch", branch: "fork-pr/230", local: true }, false, false), {
-    plan: true,
-    safe: true,
-  });
-  assert.deepEqual(
-    parseBranches("refs/heads/fork-pr/230\nrefs/heads/a", []).map((b) => b.branch),
-    ["a"],
-  );
-  assert.deepEqual(limits(fork, false, false), { plan: true, safe: true });
-  assert.deepEqual(limits(PR, true, true), { plan: true, safe: false });
-  assert.deepEqual(limits(ISSUE, true, true), { plan: true, safe: false });
-  assert.deepEqual(limits(ISSUE, true, false), { plan: false, safe: false });
-  assert.deepEqual(limits({ kind: "new" }, true, true), { plan: false, safe: false });
-  assert.deepEqual(limits({ kind: "folder" }, false, false, true), { plan: true, safe: true });
+t("work: strangers' code stays off this Mac, their text never skips permissions", async () => {
+  const fork = { ...PR, fork: true } as WorkItem;
+  assert.deepEqual([cloudOnly(fork), cloudOnly(PR), cloudOnly(ISSUE)], [true, false, false]);
+  assert.deepEqual([readsWork(PR, true), readsWork(PR, false), readsWork({ kind: "new" }, true)], [true, false, false]);
   assert.equal(repoOfUrl(ISSUE.url), "me/tickets");
-  const repo = { root: "/r", defaultBranch: "main", currentBranch: "main", changed: 0, worktrees: [] };
-  assert.match(createArgs(fork, repo, "pr-230", "pr-230").join(" "), /--branch fork-pr\/230 .*--setup skip$/);
+  const prompt = new URL(cloudLink("me/app", fork, "")).searchParams.get("prompt");
+  assert.equal(prompt, `Look at this pull request: ${PR.url}`);
 });
+await assert.rejects(openWorkspace({ ...PR, fork: true } as WorkItem, tmpdir()), /only opens in the cloud/);
 
 // Real git, in a throwaway repo.
 {
@@ -599,26 +587,13 @@ t("work: text and code from strangers never skip permissions", () => {
     g(app, "branch", "-D", "feat/y");
     assert.deepEqual(await prepare(y, repo), { base: "origin/feat/y" });
 
-    // A fork: own commits on its local branch survive a second start.
-    g(app, "push", "-q", "origin", "origin/feat/y:refs/pull/7/head");
-    const f = { ...PR, number: 7, fork: true } as WorkItem;
-    assert.deepEqual(await prepare(f, repo), { base: "fork-pr/7" });
-    assert.equal(sha("fork-pr/7"), sha("origin/feat/y"));
-    g(app, "checkout", "-q", "fork-pr/7");
+    // Commits of your own on a branch survive a start.
+    g(app, "checkout", "-q", "-B", "feat/y", "origin/feat/y");
     g(app, "commit", "-q", "--allow-empty", "-m", "mine");
     g(app, "checkout", "-q", "main");
-    const mine = sha("fork-pr/7");
-    assert.deepEqual(await prepare(f, repo), { base: "fork-pr/7", update: "refs/convos/pr-7" });
-    assert.equal(sha("fork-pr/7"), mine);
-
-    assert.equal(await inForkWorkspace(app), false);
-    g(app, "checkout", "-q", "fork-pr/7");
-    assert.equal(await inForkWorkspace(app), true);
-    assert.equal(await inForkWorkspace(dir), false, "not a repo");
-    g(app, "config", "core.hooksPath", "/my/hooks");
-    assert.equal(await hooksFromCode(app), false);
-    g(app, "config", "core.hooksPath", ".husky/_");
-    assert.equal(await hooksFromCode(app), true);
+    const mine = sha("feat/y");
+    await prepare(y, repo);
+    assert.equal(sha("feat/y"), mine);
     n++;
   } finally {
     rmSync(dir, { recursive: true, force: true });

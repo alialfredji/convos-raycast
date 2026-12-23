@@ -9,10 +9,10 @@ import { openWorkspace, orcaBin, startInOrca } from "./orca.ts";
 import type { Convo, TerminalApp } from "./types";
 import {
   cloudLink,
+  cloudOnly,
   firstMessage,
-  inForkWorkspace,
   isPublic,
-  limits,
+  readsWork,
   repoInfo,
   repoOfUrl,
   run,
@@ -151,9 +151,6 @@ export async function resumeWhereStarted(c: Convo, terminal: TerminalApp, pref =
   }
 }
 
-// --safe-mode leaves out the CLAUDE.md, hooks and MCP servers in a fork's code.
-const safely = (l: Launcher): Launcher => ({ ...l, run: `${l.run ?? "claude"} --safe-mode` });
-
 // New session: a terminal launcher types its command in the folder; a Claude app
 // launcher opens the app's own link.
 export async function startSession(
@@ -169,10 +166,9 @@ export async function startSession(
     return { message: `Opening ${l.title}` };
   }
   const app = terminalFor(l, terminal);
-  const fork = await inForkWorkspace(dir);
-  const command = buildCommand(fork ? safely(l) : l, fork ? "plan" : mode, message);
+  const command = buildCommand(l, mode, message);
   await runInTerminal(dir, command, app, { file: "convos-new", name: "Convos new session" });
-  return { message: `Starting ${l.title} in ${terminalLabel(app)}${fork ? ", in plan mode" : ""}` };
+  return { message: `Starting ${l.title} in ${terminalLabel(app)}` };
 }
 
 export interface WorkRequest {
@@ -190,19 +186,16 @@ export interface WorkRequest {
 // a terminal tab or Claude Code in the cloud.
 export async function startWork(r: WorkRequest): Promise<LaunchResult> {
   const message = firstMessage(r.item, r.message, r.readFirst);
-  if (r.place === "cloud") {
+  if (r.place === "cloud" || cloudOnly(r.item)) {
     const github = (await repoInfo(r.dir))?.github;
     if (!github) throw new Error("The cloud needs a repo on GitHub.");
     await openUrl(cloudLink(github, r.item, message));
     return { message: "Press send to start it in the cloud" };
   }
-  const { item } = r;
-  const reads = item.kind === "pr" || item.kind === "issue";
-  const publicRepo = reads && r.readFirst && (await isPublic(repoOfUrl(item.url)));
-  const limit = limits(item, r.readFirst, publicRepo, item.kind === "folder" && (await inForkWorkspace(r.dir)));
-  const launcher = limit.safe ? safely(r.launcher) : r.launcher;
-  const command = buildCommand(launcher, limit.plan ? "plan" : r.mode, message);
-  const note = limit.plan && r.mode !== "plan" ? ", in plan mode" : "";
+  const url = r.item.kind === "pr" || r.item.kind === "issue" ? r.item.url : "";
+  const plan = readsWork(r.item, r.readFirst) && (await isPublic(repoOfUrl(url)));
+  const command = buildCommand(r.launcher, plan ? "plan" : r.mode, message);
+  const note = plan && r.mode !== "plan" ? ", in plan mode" : "";
   if (r.place === "orca") return { message: await startInOrca(r.item, r.dir, command, r.message.trim() !== "") };
   const app = terminalFor(r.launcher, r.terminal);
   const config = { file: "convos-new", name: "Convos new session" };

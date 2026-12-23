@@ -121,30 +121,23 @@ export function firstMessage(item: WorkItem, own: string, readFirst: boolean): s
   return `${read} Tell me in a few short lines what it is about and where it stands. Then ask me what you need to know. Change nothing until I answer.`;
 }
 
-// Anyone can write in a public repo's issues and pull requests, and a fork holds a stranger's
-// code. Skipping permissions there would let that text or code act on this Mac.
-const FORK = "fork-pr/";
-export const forkBranch = (n: number) => `${FORK}${n}`;
-export const isForkBranch = (branch: string) => branch.startsWith(FORK);
+// A pull request from a fork is a stranger's code. It never gets a folder on this Mac, where
+// its settings, git hooks and scripts could run. The cloud is a sandbox, so it opens there.
+export const cloudOnly = (item: WorkItem) => item.kind === "pr" && item.fork;
 
-// `inFork`: the folder it starts in is on a fork's branch, however you got there.
-export function limits(
-  item: WorkItem,
-  readFirst: boolean,
-  publicRepo: boolean,
-  inFork = false,
-): { plan: boolean; safe: boolean } {
-  // The branch a fork left behind here is still a stranger's code.
-  const fork = inFork || (item.kind === "pr" && item.fork) || (item.kind === "branch" && isForkBranch(item.branch));
-  const reads = readFirst && (item.kind === "pr" || item.kind === "issue");
-  return { plan: fork || (reads && publicRepo), safe: fork };
-}
+// Anyone can write in a public repo's issues and pull requests. A session that starts by reading
+// them must not skip permissions.
+export const readsWork = (item: WorkItem, readFirst: boolean) =>
+  readFirst && (item.kind === "pr" || item.kind === "issue");
 
 // Documented link: https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions
 // It has no field for a branch, so the message has to name it.
 export function cloudLink(github: string, item: WorkItem, message: string): string {
   const branch = item.kind === "branch" || (item.kind === "pr" && !item.fork) ? item.branch : "";
-  const prompt = [branch && `Work on the branch ${branch}.`, message.trim()].filter(Boolean).join(" ");
+  // Without a message a fork still needs its address: the repo alone doesn't say which one.
+  const text =
+    message.trim() || (cloudOnly(item) && item.kind === "pr" ? `Look at this pull request: ${item.url}` : "");
+  const prompt = [branch && `Work on the branch ${branch}.`, text].filter(Boolean).join(" ");
   return `https://claude.ai/code?repositories=${encodeURIComponent(github)}${prompt ? `&prompt=${encodeURIComponent(prompt)}` : ""}`;
 }
 
@@ -181,15 +174,6 @@ async function defaultBranchOf(root: string, current: string, hasRemote: boolean
   return current || "main";
 }
 
-export const inForkWorkspace = async (dir: string) => isForkBranch(await quiet(git(dir, ["branch", "--show-current"])));
-
-// Hooks in a folder of the repo itself (husky does this) come from the checked-out code, so a
-// fork could bring its own and git would run them while making the workspace.
-export async function hooksFromCode(root: string): Promise<boolean> {
-  const path = await quiet(git(root, ["config", "--get", "core.hooksPath"]));
-  return path !== "" && !path.startsWith("/") && !path.startsWith("~");
-}
-
 export const hasRef = async (root: string, ref: string) =>
   (await quiet(git(root, ["rev-parse", "--verify", "--quiet", ref]))) !== "";
 
@@ -224,7 +208,7 @@ export function parseBranches(out: string, skip: string[]): Extract<WorkItem, { 
   const rows: Extract<WorkItem, { kind: "branch" }>[] = [];
   for (const r of refs) {
     const branch = r.replace(/^refs\/(heads|remotes\/origin)\//, "");
-    if (seen.has(branch) || isForkBranch(branch)) continue;
+    if (seen.has(branch)) continue;
     seen.add(branch);
     rows.push({ kind: "branch", branch, local: local.has(branch) });
   }

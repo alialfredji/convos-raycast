@@ -4,10 +4,8 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
-  forkBranch,
+  cloudOnly,
   hasRef,
-  hooksFromCode,
-  isForkBranch,
   newBase,
   realPath,
   repoInfo,
@@ -100,8 +98,7 @@ export interface Workspace {
 }
 
 // The branch a workspace for this item is on, once made.
-const branchOf = (item: WorkItem) =>
-  item.kind === "branch" ? item.branch : item.kind === "pr" ? (item.fork ? forkBranch(item.number) : item.branch) : "";
+const branchOf = (item: WorkItem) => (item.kind === "branch" || item.kind === "pr" ? item.branch : "");
 
 export function findWorkspace(item: WorkItem, repo: RepoInfo): Workspace | undefined {
   const branch = branchOf(item);
@@ -130,8 +127,6 @@ export function createArgs(item: WorkItem, repo: RepoInfo, name: string, base: s
     // A full link, because the issue can live in another repo.
     ...(item.kind === "issue" ? ["--reference", item.url] : []),
     "--no-parent",
-    // A fork's orca.yaml could run a stranger's setup script.
-    ...(item.kind === "pr" && item.fork ? ["--setup", "skip"] : []),
   ];
 }
 
@@ -151,19 +146,13 @@ export async function prepare(item: WorkItem, repo: RepoInfo): Promise<Start> {
     return { base: await newBase(repo.root, repo.defaultBranch) };
   }
   const local = await hasRef(repo.root, `refs/heads/${branch}`);
-  const fork = item.kind === "pr" && item.fork;
-  // Never fetch into the local branch itself: it can hold commits of your own.
-  const from = fork ? `refs/pull/${item.number}/head` : `refs/heads/${branch}`;
-  const to = fork ? `refs/convos/pr-${item.number}` : `refs/remotes/origin/${branch}`;
-  await git(["fetch", "origin", `+${from}:${to}`]).catch((e) => {
+  const remote = `refs/remotes/origin/${branch}`;
+  await git(["fetch", "origin", `+refs/heads/${branch}:${remote}`]).catch((e) => {
     // A branch that only exists here has nothing to fetch.
     if (!local) throw e;
   });
-  const update = (await hasRef(repo.root, to)) ? to : undefined;
-  if (local) return { base: branch, update };
-  if (!fork) return { base: `origin/${branch}` };
-  await git(["branch", "--no-track", branch, to]);
-  return { base: branch };
+  if (!local) return { base: `origin/${branch}` };
+  return { base: branch, update: (await hasRef(repo.root, remote)) ? remote : undefined };
 }
 
 // Without Orca (for the terminal), plain git makes the same kind of workspace.
@@ -177,8 +166,6 @@ export async function addWithGit(repo: RepoInfo, name: string, branch: string, b
 
 async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace> {
   const branch = branchOf(item);
-  if (isForkBranch(branch) && (await hooksFromCode(repo.root)))
-    throw new Error("This repo runs git hooks from its own code, so a fork could run commands here. Use the cloud.");
   const { base, update } = await prepare(item, repo);
   const branches = branch ? [] : (await listBranches(repo.root, [])).map((b) => b.branch);
   const name = workspaceName(item, repo.root, takenNames(repo.worktrees, branches));
@@ -192,15 +179,13 @@ async function makeWorkspace(item: WorkItem, repo: RepoInfo): Promise<Workspace>
   if (branch && actual !== branch)
     throw new Error(`The workspace is on ${actual}, not on ${branch}. Remove it in Orca before you try again.`);
   // Only forward. Commits of your own stay, and then nothing is moved.
-  if (update)
-    await run("git", ["-c", "core.hooksPath=/dev/null", "merge", "--ff-only", update], { cwd: path }).catch(
-      () => undefined,
-    );
+  if (update) await run("git", ["merge", "--ff-only", update], { cwd: path }).catch(() => undefined);
   return { path, name: basename(path), existed: false };
 }
 
 // Makes the workspace, or finds the one that is already there.
 export async function openWorkspace(item: WorkItem, dir: string): Promise<Workspace> {
+  if (cloudOnly(item)) throw new Error("A pull request from a fork only opens in the cloud.");
   const repo = await repoInfo(dir);
   if (!repo) throw new Error("This folder isn't a git repo with a commit, so it can't have workspaces.");
   const found = findWorkspace(item, repo);

@@ -1,16 +1,4 @@
-import {
-  Action,
-  ActionPanel,
-  Color,
-  Form,
-  Icon,
-  Keyboard,
-  List,
-  Toast,
-  confirmAlert,
-  showHUD,
-  showToast,
-} from "@raycast/api";
+import { Action, ActionPanel, Color, Form, Icon, Keyboard, List, Toast, showHUD, showToast } from "@raycast/api";
 import { showFailureToast, useCachedPromise } from "@raycast/utils";
 import { basename } from "node:path";
 import { useMemo, useState } from "react";
@@ -21,6 +9,7 @@ import { findWorkspace } from "../lib/orca";
 import { prefs } from "../lib/prefs";
 import type { QuickStart } from "../lib/quickstarts";
 import {
+  cloudOnly,
   isAgentWorktree,
   issueSource,
   listBranches,
@@ -72,15 +61,6 @@ export async function launchWork(
 
 async function launchOnce(item: WorkItem, q: QuickStart, launcher: Launcher, opts: LaunchOptions): Promise<boolean> {
   const p = prefs();
-  if (item.kind === "pr" && item.fork && (opts.place ?? placeOf(q)) !== "cloud") {
-    const ok = await confirmAlert({
-      title: `#${item.number} comes from a fork`,
-      message:
-        "Someone else's code goes in a folder on this Mac. Claude starts in plan mode, without the settings in that code.",
-      primaryAction: { title: "Start" },
-    });
-    if (!ok) return false;
-  }
   const toast = await showToast({ style: Toast.Style.Animated, title: "Starting…" });
   try {
     const r = await startWork({
@@ -172,7 +152,7 @@ export function StartWork(props: { quickStart?: QuickStart }) {
     const t = text.trim().toLowerCase();
     const hit = (...s: (string | number)[]) => !t || t.split(/\s+/).every((w) => s.join(" ").toLowerCase().includes(w));
     const open = (item: WorkItem) => {
-      const w = r && findWorkspace(item, r);
+      const w = r && !cloudOnly(item) && findWorkspace(item, r);
       return w ? [{ tag: w.main ? "Open in the Main Folder" : "Has a Workspace" }] : [];
     };
     const taken = r
@@ -231,7 +211,12 @@ export function StartWork(props: { quickStart?: QuickStart }) {
           subtitle: p.branch,
           url: p.url,
           icon: { source: Icon.CodeBlock, tintColor: p.draft ? Color.SecondaryText : Color.Green },
-          accessories: [...open(p), ...(p.draft ? [{ tag: "Draft" }] : []), { text: `#${p.number}` }],
+          accessories: [
+            ...open(p),
+            ...(p.fork ? [{ tag: "Fork, Cloud Only" }] : []),
+            ...(p.draft ? [{ tag: "Draft" }] : []),
+            { text: `#${p.number}` },
+          ],
         })),
       },
       {
@@ -264,18 +249,19 @@ export function StartWork(props: { quickStart?: QuickStart }) {
   const actionsFor = (row: Row) => {
     if (!q || !launcher) return undefined;
     const start = (opts: LaunchOptions = {}, l = launcher) => launchWork(row.item, q, l, opts);
+    const fork = cloudOnly(row.item);
     const reads = row.item.kind === "pr" || row.item.kind === "issue";
     return (
       <ActionPanel title={row.title}>
         <ActionPanel.Section>
-          <Action title={`Start in ${placeTitle(place)}`} icon={Icon.Play} onAction={() => start()} />
+          <Action title={`Start in ${placeTitle(fork ? "cloud" : place)}`} icon={Icon.Play} onAction={() => start()} />
           <Action.Push
             title="Start with a Message…"
             icon={Icon.Message}
             shortcut={{ modifiers: ["cmd"], key: "m" }}
             target={<MessageForm title={row.title} initial={q.message} onStart={(message) => start({ message })} />}
           />
-          {place !== "cloud" && github && (
+          {!fork && place !== "cloud" && github && (
             <Action
               title="Start in the Cloud"
               icon={Icon.Cloud}
@@ -283,10 +269,10 @@ export function StartWork(props: { quickStart?: QuickStart }) {
               onAction={() => start({ place: "cloud" })}
             />
           )}
-          {place !== "orca" && (
+          {!fork && place !== "orca" && (
             <Action title="Start in Orca" icon={Icon.AppWindow} onAction={() => start({ place: "orca" })} />
           )}
-          {place !== "terminal" && (
+          {!fork && place !== "terminal" && (
             <Action
               title={`Start in ${placeTitle("terminal")}`}
               icon={Icon.Terminal}
