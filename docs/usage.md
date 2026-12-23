@@ -26,32 +26,9 @@ Nothing is saved as a session. Model: Haiku by default, Sonnet in preferences. T
 
 Step 1, the folder: Choose Folder (`⌘O`), New Folder (`⌘N`), pinned folders, then folders of recent sessions (temp and deleted ones dropped).
 Type a path that starts with `~` or `/` to see matching folders on disk (`Tab` completes) or to create a new one.
-`⌘⇧P` pins, `⌘⇧H` hides, `⌘↵` starts the default launcher right away.
+`⌘⇧P` pins, `⌘⇧H` hides, `⌘↵` starts right away with the launcher you used last in that folder.
 
-Step 2, how to start: the search bar takes an optional first message, the dropdown (`⌘P`) sets permissions.
-The one you used last in that folder is preselected. `⌘D` makes a launcher the default, `⌘E` edits the list.
-
-Launchers live in `launchers.json` in the extension's support folder. `⌘E` on any launcher opens it. Entries look like this:
-
-```json
-[
-  { "title": "Claude", "run": "claude", "skipRun": "ccskip", "in": "terminal" },
-  { "title": "Code in the Claude App", "in": "desktop-code" }
-]
-```
-
-- `in`: `terminal` (your Terminal preference), `warp`, `iterm`, `desktop-code`, `desktop-cowork` or `desktop-chat`.
-- `skipRun`: the command to use for "Skip all permissions", e.g. an alias. Without it, `--dangerously-skip-permissions` is added.
-- `alwaysSkips`: the command already skips permissions (like a wrapper alias). For other modes the extension adds
-  `--settings '{"permissions":{"disableBypassPermissionsMode":"disable"}}'`, because `--dangerously-skip-permissions` otherwise beats `--permission-mode`.
-
-Terminal launchers type the command in your own shell, so aliases and functions work.
-Claude app launchers use the app's own links (`claude://code/new?folder=…&q=…`, `claude://cowork/new?…`, `claude://claude.ai/new?surface=chat`). They aren't documented, so an app update could change them. Permissions don't apply there.
-
-## Start Work
-
-Starts a session in its own workspace: a separate folder with its own branch, so sessions never touch each other's files.
-Projects are your Quick Starts. Switch with the dropdown (`⌘P`).
+Step 2, what to start. A new workspace is a separate folder with its own branch, so sessions never touch each other's files.
 
 | Row                   | What happens                                                                     |
 | --------------------- | -------------------------------------------------------------------------------- |
@@ -62,23 +39,46 @@ Projects are your Quick Starts. Switch with the dropdown (`⌘P`).
 | Branches              | A workspace on that existing branch                                              |
 
 If a pull request, issue or branch already has a workspace, that one opens.
+The folder itself comes first for launchers that open in a terminal, in a subfolder, in a workspace you go back to, and without git.
 
-| Key  | Action                                                                                   |
-| ---- | ---------------------------------------------------------------------------------------- |
-| `↵`  | Start in the default place (Orca, unless you change Open New Work In or the Quick Start) |
-| `⌘M` | Write a first message, then start                                                        |
-| `⌥↵` | Start in Claude Code in the cloud                                                        |
-| `⌘T` | Start in the terminal                                                                    |
-| `⌘O` | Open the pull request or issue on GitHub                                                 |
+| Key  | Action                                                                  |
+| ---- | ----------------------------------------------------------------------- |
+| `↵`  | Start where the launcher opens                                          |
+| `⌘P` | Pick another launcher. The one used last in that folder is picked       |
+| `⌘M` | Write a first message or change the permissions, then start             |
+| `⌥↵` | Start in Claude Code in the cloud                                       |
+| `⌘T` | Start in the terminal, or in Orca when the launcher opens in a terminal |
+| `⌘S` | Save as Quick Start                                                     |
+| `⌘O` | Open the pull request or issue on GitHub                                |
 
 - **First message:** none, except for pull requests and issues. There Claude reads it, says what it is about and asks what you need
   before it changes anything. Turn that off with "Read it first and ask me" in the preferences.
 - **Public repos:** anyone can write there, so a session that reads an issue or pull request starts in plan mode, whatever
-  the Quick Start says. A pull request from a fork is a stranger's code, so it only opens in the cloud.
+  permissions you picked. A pull request from a fork is a stranger's code, so it only opens in the cloud.
 - **Base:** the newest default branch on origin, or your local one when it has commits you haven't pushed. Uncommitted files stay behind.
 - **Orca:** projects are added to Orca the first time. Workspaces are always made through Orca's CLI, also for the terminal.
 - **Cloud:** opens claude.ai/code with the repo and message filled in. You press send. It only sees what is on GitHub.
 - **Pull requests and issues** need the `gh` CLI, logged in.
+
+### Launchers
+
+Where a launcher opens is part of the launcher. Change it with `⌘K`, Always Open In, or in `launchers.json` (`⌘E`) in the
+extension's support folder. `⌘D` makes one the default. Entries look like this:
+
+```json
+[
+  { "title": "Claude", "run": "claude", "skipRun": "ccskip", "in": "orca" },
+  { "title": "Code in the Claude App", "in": "desktop-code" }
+]
+```
+
+- `in`: `orca` (your terminal, if Orca isn't installed), `terminal` (your Terminal preference), `warp`, `iterm`, `cloud`, `desktop-code`, `desktop-cowork` or `desktop-chat`.
+- `skipRun`: the command to use for "Skip all permissions", e.g. an alias. Without it, `--dangerously-skip-permissions` is added.
+- `alwaysSkips`: the command already skips permissions (like a wrapper alias). For other modes the extension adds
+  `--settings '{"permissions":{"disableBypassPermissionsMode":"disable"}}'`, because `--dangerously-skip-permissions` otherwise beats `--permission-mode`.
+
+Terminal launchers type the command in your own shell, so aliases and functions work.
+Claude app launchers use the app's own links (`claude://code/new?folder=…&q=…`, `claude://cowork/new?…`, `claude://claude.ai/new?surface=chat`). They aren't documented, so an app update could change them. Permissions don't apply there.
 
 ## Quick Starts
 
@@ -90,7 +90,7 @@ A Quick Start is a folder, a launcher and permissions saved under one name. Laun
 - Edit (`⌘E`), duplicate (`⌘D`), reorder, delete (`⌃X`). Edits keep the id, so the quicklink and hotkey keep working.
 - Deleting a Quick Start can't remove its quicklink (Raycast has no API for that). Using a stale one says so; delete it in Raycast.
 - A missing folder shows "Create Folder and Start".
-- Open In: Orca, the terminal or the cloud. Start From: a new workspace each time, the folder itself, or the Start Work list.
+- Open In: Orca, the terminal or the cloud. Start From: a new workspace each time, the folder itself, or the list to pick from.
 - Issues From: for tickets kept in another repo, e.g. `me/tickets label:app`.
 
 Saved in `quickstarts.json` in the extension's support folder, next to `launchers.json`. The quicklink opens

@@ -3,9 +3,20 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { shellQuote } from "./format.ts";
 import type { TerminalApp } from "./types";
+import type { Place } from "./work";
 
-// Where a launcher runs. "terminal" follows the Terminal preference.
-export type LauncherPlace = "terminal" | "warp" | "iterm" | "desktop-code" | "desktop-cowork" | "desktop-chat";
+// Where a launcher opens. "terminal" follows the Terminal preference.
+const PLACES = [
+  "orca",
+  "terminal",
+  "warp",
+  "iterm",
+  "cloud",
+  "desktop-code",
+  "desktop-cowork",
+  "desktop-chat",
+] as const;
+export type LauncherPlace = (typeof PLACES)[number];
 
 export interface Launcher {
   id: string;
@@ -36,15 +47,13 @@ export function isPermissionMode(v: unknown): v is PermissionMode {
 export const NO_SKIP_SETTINGS = '{"permissions":{"disableBypassPermissionsMode":"disable"}}';
 
 export const DEFAULT_LAUNCHERS: Omit<Launcher, "id">[] = [
-  { title: "Claude", run: "claude", skipRun: "ccskip", in: "terminal" },
+  { title: "Claude", run: "claude", skipRun: "ccskip", in: "orca" },
   { title: "Claude · Work Azure", run: "work-claude azure", alwaysSkips: true, in: "terminal" },
   { title: "Claude · Work Copilot", run: "work-claude copilot", alwaysSkips: true, in: "terminal" },
   { title: "Code in the Claude App", in: "desktop-code" },
   { title: "Cowork in the Claude App", in: "desktop-cowork" },
   { title: "New Chat in the Claude App", in: "desktop-chat" },
 ];
-
-const PLACES: LauncherPlace[] = ["terminal", "warp", "iterm", "desktop-code", "desktop-cowork", "desktop-chat"];
 
 export function slug(s: string): string {
   return (
@@ -106,6 +115,18 @@ export function loadLaunchers(file: string): { launchers: Launcher[]; problems: 
   return result;
 }
 
+// Changes where one launcher opens and leaves the rest of the file as it is.
+export function saveLauncherPlace(file: string, id: string, place: LauncherPlace): void {
+  const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>[];
+  // Ids can come from the title, so ask the parser which entry this is.
+  const i = raw.findIndex((_, n) =>
+    parseLaunchers(JSON.stringify(raw.slice(0, n + 1))).launchers.some((l) => l.id === id),
+  );
+  if (i < 0) throw new Error("This launcher isn't in launchers.json.");
+  raw[i].in = place;
+  writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
+}
+
 // The shell command a terminal launcher types, with permissions and first message.
 export function buildCommand(l: Launcher, mode: PermissionMode, message = ""): string {
   const base = l.run ?? "claude";
@@ -146,3 +167,6 @@ export function terminalFor(l: Launcher, preferred: TerminalApp): TerminalApp {
   if (l.in === "warp" || l.in === "iterm") return l.in;
   return preferred;
 }
+
+// Orca and the cloud are places of their own, every other launcher types in a terminal.
+export const launcherPlace = (l: Launcher): Place => (l.in === "orca" || l.in === "cloud" ? l.in : "terminal");

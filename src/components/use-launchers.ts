@@ -1,11 +1,9 @@
-import { Toast, environment, showHUD, showToast } from "@raycast/api";
-import { showFailureToast, useLocalStorage } from "@raycast/utils";
+import { environment } from "@raycast/api";
+import { useLocalStorage } from "@raycast/utils";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { useState } from "react";
-import { startSession } from "../lib/launch";
-import { loadLaunchers, type Launcher, type PermissionMode } from "../lib/launchers";
-import { prefs } from "../lib/prefs";
+import { loadLaunchers, saveLauncherPlace, type Launcher, type LauncherPlace } from "../lib/launchers";
 
 export const LAUNCHERS_FILE = join(environment.supportPath, "launchers.json");
 
@@ -22,17 +20,10 @@ export function useLaunchers() {
     defaultLauncher,
     setDefault: (l: Launcher) => def.setValue(l.id),
     lastFor: (dir: string) => byId(last.value?.[dir]),
-    async start(l: Launcher, dir: string, mode: PermissionMode, message = "") {
-      const toast = await showToast({ style: Toast.Style.Animated, title: "Starting…" });
-      try {
-        const r = await startSession(l, dir, mode, message, prefs().terminal);
-        await last.setValue({ ...(last.value ?? {}), [dir]: l.id });
-        await toast.hide();
-        await showHUD(r.message); // also closes Raycast
-      } catch (e) {
-        await toast.hide();
-        await showFailureToast(e, { title: `Couldn't start ${l.title}` });
-      }
+    remember: (l: Launcher, dir: string) => last.setValue({ ...(last.value ?? {}), [dir]: l.id }),
+    setPlace(l: Launcher, place: LauncherPlace) {
+      saveLauncherPlace(LAUNCHERS_FILE, l.id, place);
+      setLoaded(loadLaunchers(LAUNCHERS_FILE));
     },
     reload: () => setLoaded(loadLaunchers(LAUNCHERS_FILE)),
   };

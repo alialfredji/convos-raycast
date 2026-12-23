@@ -81,7 +81,7 @@ export function QuickStartForm(props: {
   const { pop } = useNavigation();
   const L = useLaunchers();
   const Q = useQuickStarts();
-  const { defaultPermission, workPlace } = prefs();
+  const { defaultPermission } = prefs();
   const init = props.initial ?? {};
   const [launcherId, setLauncherId] = useState(init.launcher ?? L.defaultLauncher?.id ?? "");
   const [titleError, setTitleError] = useState<string>();
@@ -181,7 +181,7 @@ export function QuickStartForm(props: {
         <>
           <Form.Separator />
           <Form.Dropdown id="place" title="Open In" defaultValue={init.place ?? ""}>
-            <Form.Dropdown.Item value="" title={`Use Default (${PLACES.find((p) => p.value === workPlace)?.title})`} />
+            <Form.Dropdown.Item value="" title="Where the Launcher Opens" />
             {PLACES.map((p) => (
               <Form.Dropdown.Item key={p.value} value={p.value} title={p.title} />
             ))}

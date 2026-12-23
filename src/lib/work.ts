@@ -201,6 +201,18 @@ export async function repoInfo(dir: string): Promise<RepoInfo | undefined> {
   };
 }
 
+// Enter, without choosing: a new workspace, or the folder itself. The folder when there is no repo,
+// when it is not the top of one (a subfolder, or a workspace you go back to), and in a terminal.
+export const startsInFolder = (dir: string, repo: RepoInfo | undefined, place: Place): boolean =>
+  !repo || place === "terminal" || realPath(dir) !== realPath(repo.root);
+
+// The branch that is checked out where `dir` is.
+export function branchAt(dir: string, repo: RepoInfo): string {
+  const path = realPath(dir);
+  const around = repo.worktrees.filter((w) => `${path}/`.startsWith(`${realPath(w.path)}/`));
+  return around.sort((a, b) => b.path.length - a.path.length)[0]?.branch || repo.currentBranch;
+}
+
 export function parseBranches(out: string, skip: string[]): Extract<WorkItem, { kind: "branch" }>[] {
   const refs = out.split("\n").filter(Boolean);
   const local = new Set(refs.filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice(11)));

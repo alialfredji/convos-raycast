@@ -19,6 +19,7 @@ import { createArgs, errorText, findWorkspace, openWorkspace, prepare } from "..
 import {
   autoName,
   cloudLink,
+  branchAt,
   cloudOnly,
   firstMessage,
   githubName,
@@ -31,6 +32,8 @@ import {
   parseWorktrees,
   readsWork,
   repoInfo,
+  type RepoInfo,
+  startsInFolder,
   repoOfUrl,
   workspaceName,
   type WorkItem,
@@ -41,7 +44,10 @@ import {
   NO_SKIP_SETTINGS,
   buildCommand,
   desktopLink,
+  launcherPlace,
+  loadLaunchers,
   parseLaunchers,
+  saveLauncherPlace,
   type Launcher,
 } from "../src/lib/launchers.ts";
 import { isTempDir, pathQuery, recentDirs, tildify } from "../src/lib/folders.ts";
@@ -55,7 +61,7 @@ import {
   upsertQuickStart,
 } from "../src/lib/quickstarts.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -201,6 +207,63 @@ t("default launchers parse", () => {
       "cowork-in-the-claude-app",
       "new-chat-in-the-claude-app",
     ],
+  );
+});
+
+t("a launcher decides where it opens, and changing that leaves the rest of the file alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "convos-launchers-"));
+  const file = join(dir, "launchers.json");
+  try {
+    const mine = [
+      { title: "", run: "broken" },
+      { title: "Claude", run: "claude", in: "terminal", note: "kept" },
+      { title: "Claude", run: "wrapper", alwaysSkips: true, in: "warp" },
+      { title: "Chat", in: "desktop-chat" },
+    ];
+    writeFileSync(file, JSON.stringify(mine));
+    const places = () => loadLaunchers(file).launchers.map((l) => [l.id, launcherPlace(l)]);
+    assert.deepEqual(places(), [
+      ["claude", "terminal"],
+      ["claude-2", "terminal"],
+      ["chat", "terminal"],
+    ]);
+    saveLauncherPlace(file, "claude-2", "orca");
+    saveLauncherPlace(file, "claude", "cloud");
+    assert.deepEqual(places(), [
+      ["claude", "cloud"],
+      ["claude-2", "orca"],
+      ["chat", "terminal"],
+    ]);
+    mine[1].in = "cloud";
+    mine[2].in = "orca";
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), mine);
+    assert.throws(() => saveLauncherPlace(file, "nope", "orca"), /isn't in launchers/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+t("Enter makes a workspace only in Orca or the cloud, at the top of a repo", () => {
+  const repo = {
+    root: "/x/app",
+    currentBranch: "main",
+    defaultBranch: "main",
+    github: "me/app",
+    changed: 0,
+    worktrees: [
+      { path: "/x/app", branch: "main" },
+      { path: "/x/app/trees/one", branch: "feat/one" },
+    ],
+  } as RepoInfo;
+  assert.equal(startsInFolder("/x/app", repo, "orca"), false);
+  assert.equal(startsInFolder("/x/app", repo, "cloud"), false);
+  assert.equal(startsInFolder("/x/app", repo, "terminal"), true);
+  assert.equal(startsInFolder("/x/app/docs", repo, "orca"), true);
+  assert.equal(startsInFolder("/x/app/trees/one", repo, "orca"), true);
+  assert.equal(startsInFolder("/x/plain", undefined, "orca"), true);
+  assert.deepEqual(
+    ["/x/app", "/x/app/docs", "/x/app/trees/one/src"].map((d) => branchAt(d, repo)),
+    ["main", "main", "feat/one"],
   );
 });
 

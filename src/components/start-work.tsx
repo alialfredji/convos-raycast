@@ -2,13 +2,24 @@ import { Action, ActionPanel, Color, Form, Icon, Keyboard, List, Toast, showHUD,
 import { showFailureToast, useCachedPromise } from "@raycast/utils";
 import { basename } from "node:path";
 import { useMemo, useState } from "react";
-import { terminalLabel } from "../lib/format";
-import { startWork } from "../lib/launch";
-import { isDesktop, terminalFor, type Launcher } from "../lib/launchers";
-import { findWorkspace } from "../lib/orca";
+import { shellQuote, terminalLabel } from "../lib/format";
+import { startSession, startWork } from "../lib/launch";
+import {
+  PERMISSIONS,
+  buildCommand,
+  desktopLink,
+  isDesktop,
+  isPermissionMode,
+  launcherPlace,
+  terminalFor,
+  type Launcher,
+  type PermissionMode,
+} from "../lib/launchers";
+import { findWorkspace, orcaBin } from "../lib/orca";
 import { prefs } from "../lib/prefs";
 import type { QuickStart } from "../lib/quickstarts";
 import {
+  branchAt,
   cloudOnly,
   isAgentWorktree,
   issueSource,
@@ -17,25 +28,28 @@ import {
   listPrs,
   nameSlug,
   repoInfo,
+  startsInFolder,
   takenNames,
   workspaceName,
   type Place,
   type WorkItem,
 } from "../lib/work";
 import { QuickStartForm, fullPath, short, useQuickStarts } from "./quick-start-form";
-import { useLaunchers } from "./use-launchers";
+import { editLaunchers, useLaunchers } from "./use-launchers";
 
-// The place this Quick Start opens in. The Claude app has its own links, so its
-// launchers don't take part here.
-export const placeOf = (q?: QuickStart): Place => q?.place ?? prefs().workPlace;
+// A Quick Start can have its own place. Otherwise the launcher decides.
+export function placeOf(l: Launcher, q?: QuickStart): Place {
+  const place = q?.place ?? launcherPlace(l);
+  return place === "orca" && !orcaBin() ? "terminal" : place;
+}
 
-export const workLauncher = (launchers: Launcher[], q?: QuickStart): Launcher | undefined => {
-  const own = launchers.find((l) => l.id === q?.launcher);
-  return own && !isDesktop(own) ? own : launchers.find((l) => !isDesktop(l));
-};
+export const placeName = (place: Place, l: Launcher): string =>
+  place === "orca" ? "Orca" : place === "cloud" ? "the Cloud" : terminalLabel(terminalFor(l, prefs().terminal));
 
-interface LaunchOptions {
-  place?: Place;
+interface Target {
+  dir: string;
+  place: Place;
+  mode: PermissionMode;
   message?: string;
   readFirst?: boolean;
 }
@@ -44,35 +58,24 @@ interface LaunchOptions {
 let launching = false;
 
 // False when it didn't start.
-export async function launchWork(
-  item: WorkItem,
-  q: QuickStart,
-  launcher: Launcher,
-  opts: LaunchOptions = {},
-): Promise<boolean> {
+export async function launchWork(item: WorkItem, launcher: Launcher, to: Target): Promise<boolean> {
   if (launching) return true;
   launching = true;
   try {
-    return await launchOnce(item, q, launcher, opts);
+    return await launchOnce(item, launcher, to);
   } finally {
     launching = false;
   }
 }
 
-async function launchOnce(item: WorkItem, q: QuickStart, launcher: Launcher, opts: LaunchOptions): Promise<boolean> {
-  const p = prefs();
+async function launchOnce(item: WorkItem, launcher: Launcher, to: Target): Promise<boolean> {
+  const { terminal, readFirst } = prefs();
+  const message = to.message ?? "";
   const toast = await showToast({ style: Toast.Style.Animated, title: "Starting…" });
   try {
-    const r = await startWork({
-      item,
-      dir: fullPath(q.folder),
-      place: opts.place ?? placeOf(q),
-      launcher,
-      mode: q.permission ?? p.defaultPermission,
-      message: opts.message ?? q.message ?? "",
-      readFirst: opts.readFirst ?? p.readFirst,
-      terminal: p.terminal,
-    });
+    const r = isDesktop(launcher)
+      ? await startSession(launcher, to.dir, to.mode, message, terminal)
+      : await startWork({ readFirst, ...to, item, launcher, message, terminal });
     await toast.hide();
     await showHUD(r.message); // also closes Raycast
     return true;
@@ -83,7 +86,19 @@ async function launchOnce(item: WorkItem, q: QuickStart, launcher: Launcher, opt
   }
 }
 
-function MessageForm(props: { title: string; initial?: string; onStart: (message: string) => Promise<boolean> }) {
+// Starts what Enter would start on the list, without showing it.
+export async function launchNow(launcher: Launcher, to: Target, opens?: "workspace" | "folder"): Promise<boolean> {
+  const repo = opens === "folder" || isDesktop(launcher) ? undefined : await repoInfo(to.dir);
+  const folder = opens === "workspace" ? !repo : startsInFolder(to.dir, repo, to.place);
+  return launchWork({ kind: folder ? "folder" : "new" }, launcher, to);
+}
+
+function OptionsForm(props: {
+  title: string;
+  message?: string;
+  mode: PermissionMode;
+  onStart: (message: string, mode: PermissionMode) => Promise<boolean>;
+}) {
   return (
     <Form
       navigationTitle={props.title}
@@ -92,12 +107,24 @@ function MessageForm(props: { title: string; initial?: string; onStart: (message
           <Action.SubmitForm
             title="Start"
             icon={Icon.Play}
-            onSubmit={(v: { message: string }) => props.onStart(v.message)}
+            onSubmit={(v: { message: string; mode: string }) =>
+              props.onStart(v.message, isPermissionMode(v.mode) ? v.mode : props.mode)
+            }
           />
         </ActionPanel>
       }
     >
-      <Form.TextArea id="message" title="First Message" placeholder="What should it do?" defaultValue={props.initial} />
+      <Form.TextArea id="message" title="First Message" placeholder="What should it do?" defaultValue={props.message} />
+      <Form.Dropdown
+        id="mode"
+        title="Permissions"
+        defaultValue={props.mode}
+        info="The Claude app has its own setting, so this doesn't apply there."
+      >
+        {PERMISSIONS.map((p) => (
+          <Form.Dropdown.Item key={p.value} value={p.value} title={p.title} />
+        ))}
+      </Form.Dropdown>
     </Form>
   );
 }
@@ -112,18 +139,29 @@ interface Row {
   url?: string;
 }
 
-export function StartWork(props: { quickStart?: QuickStart }) {
+// What to start in a folder. With a Quick Start its launcher, place and message count.
+export function StartWork(props: { dir: string; quickStart?: QuickStart }) {
+  const { dir, quickStart } = props;
   const Q = useQuickStarts();
   const L = useLaunchers();
-  const { terminal, readFirst } = prefs();
+  const { terminal, readFirst, defaultPermission } = prefs();
   const [text, setText] = useState("");
-  const [picked, setPicked] = useState(props.quickStart?.id ?? "");
-  const q = Q.quickStarts.find((x) => x.id === picked) ?? props.quickStart ?? Q.quickStarts[0];
-  const dir = q ? fullPath(q.folder) : "";
-  const place = placeOf(q);
-  const launcher = workLauncher(L.launchers, q);
+  const [picked, setPicked] = useState("");
+  // A folder you saved keeps its permissions and issues here too.
+  const q =
+    Q.quickStarts.find((x) => x.id === quickStart?.id) ??
+    quickStart ??
+    Q.quickStarts.find((x) => fullPath(x.folder) === dir);
+  const byId = (id?: string) => L.launchers.find((l) => l.id === id);
+  const launcher =
+    byId(picked) ??
+    (quickStart ? byId(quickStart.launcher) : (L.lastFor(dir) ?? byId(q?.launcher))) ??
+    L.defaultLauncher;
+  const place = placeOf(launcher, quickStart && launcher.id === quickStart.launcher ? q : undefined);
+  const mode = q?.permission ?? defaultPermission;
+  const desktop = isDesktop(launcher);
 
-  const repo = useCachedPromise(repoInfo, [dir], { execute: dir !== "" });
+  const repo = useCachedPromise(repoInfo, [dir]);
   const github = repo.data?.github;
   const src = issueSource(q?.issues, github);
   const failed = (title: string) => ({ failureToastOptions: { title } });
@@ -139,13 +177,6 @@ export function StartWork(props: { quickStart?: QuickStart }) {
   const branches = useCachedPromise(listBranches, [repo.data?.root ?? "", [repo.data?.defaultBranch ?? "main"]], {
     execute: !!repo.data,
   });
-
-  const placeTitle = (p: Place) =>
-    p === "orca"
-      ? "Orca"
-      : p === "cloud"
-        ? "the Cloud"
-        : terminalLabel(launcher ? terminalFor(launcher, terminal) : terminal);
 
   const sections = useMemo(() => {
     const r = repo.data;
@@ -182,18 +213,21 @@ export function StartWork(props: { quickStart?: QuickStart }) {
           },
         ]
       : [];
+    const branch = r && branchAt(dir, r);
     const here: Row[] =
-      dir && hit("open here folder", basename(dir), r?.currentBranch ?? "")
+      desktop || hit("open here folder", basename(dir), branch ?? "")
         ? [
             {
               key: "folder",
               item: { kind: "folder" },
-              title: r?.currentBranch ? `Work Directly on ${r.currentBranch}` : "Work in the Folder",
-              subtitle: "Not isolated",
+              title: desktop ? launcher.title : branch ? `Work Directly on ${branch}` : "Work in the Folder",
+              subtitle: desktop ? undefined : "Not isolated",
               icon: Icon.Folder,
             },
           ]
         : [];
+    // The Claude app opens a folder. It has no link for a workspace, pull request or branch.
+    if (desktop) return [{ title: "Start", rows: here }];
     const prRows = (prs.data ?? []).filter((p) => hit("#" + p.number, p.title, p.branch));
     const issueRows = (issues.data ?? []).filter((i) => hit("#" + i.number, i.title));
     const prBranches = new Set((prs.data ?? []).filter((p) => !p.fork).map((p) => p.branch));
@@ -241,32 +275,61 @@ export function StartWork(props: { quickStart?: QuickStart }) {
         })),
       },
     ];
-    const start = { title: "Start", rows: [...fresh, ...here] };
+    const start = { title: "Start", rows: startsInFolder(dir, r, place) ? [...here, ...fresh] : [...fresh, ...here] };
     // While typing, matches come first. A name that matches nothing leaves only the new workspace.
     return t ? [...work, start] : [start, ...work];
-  }, [repo.data, prs.data, issues.data, branches.data, text, dir]);
+  }, [repo.data, prs.data, issues.data, branches.data, text, dir, launcher, place]);
 
   // Raycast keeps the row it selected first, also when a better one appears above it. So wait
   // for the repo before showing rows, and point at the top row when the search changes.
-  const ready = !repo.isLoading || repo.data !== undefined;
+  const ready = !L.isLoading && (!repo.isLoading || repo.data !== undefined);
   const firstRow = ready ? sections.flatMap((s) => s.rows)[0]?.key : undefined;
 
+  // The menu says where each launcher opens.
+  const groups: { title: string; items: Launcher[] }[] = [];
+  for (const l of L.launchers) {
+    const title = isDesktop(l) ? "Claude App" : `Opens in ${placeName(placeOf(l), l)}`;
+    const g = groups.find((g) => g.title === title) ?? groups[groups.push({ title, items: [] }) - 1];
+    g.items.push(l);
+  }
+
+  const alwaysOpenIn = async (p: Place) => {
+    try {
+      L.setPlace(launcher, p);
+      const name = p === "terminal" ? terminalLabel(terminal) : placeName(p, launcher);
+      await showToast({ title: `${launcher.title} now opens in ${name}` });
+    } catch (e) {
+      await showFailureToast(e, { title: "Couldn't change launchers.json" });
+    }
+  };
+
   const actionsFor = (row: Row) => {
-    if (!q || !launcher) return undefined;
-    const start = (opts: LaunchOptions = {}, l = launcher) => launchWork(row.item, q, l, opts);
+    const start = async (opts: Partial<Target> = {}) => {
+      await L.remember(launcher, dir);
+      return launchWork(row.item, launcher, { dir, place, mode, message: quickStart?.message, ...opts });
+    };
     const fork = cloudOnly(row.item);
     const reads = row.item.kind === "pr" || row.item.kind === "issue";
+    const local = !fork && !desktop;
+    const to = desktop ? "the Claude App" : placeName(fork ? "cloud" : place, launcher);
     return (
       <ActionPanel title={row.title}>
         <ActionPanel.Section>
-          <Action title={`Start in ${placeTitle(fork ? "cloud" : place)}`} icon={Icon.Play} onAction={() => start()} />
+          <Action title={`Start in ${to}`} icon={Icon.Play} onAction={() => start()} />
           <Action.Push
-            title="Start with a Message…"
+            title="Start with a Message or Permissions…"
             icon={Icon.Message}
             shortcut={{ modifiers: ["cmd"], key: "m" }}
-            target={<MessageForm title={row.title} initial={q.message} onStart={(message) => start({ message })} />}
+            target={
+              <OptionsForm
+                title={row.title}
+                message={quickStart?.message}
+                mode={mode}
+                onStart={(message, mode) => start({ message, mode })}
+              />
+            }
           />
-          {!fork && place !== "cloud" && github && (
+          {local && place !== "cloud" && github && (
             <Action
               title="Start in the Cloud"
               icon={Icon.Cloud}
@@ -274,12 +337,17 @@ export function StartWork(props: { quickStart?: QuickStart }) {
               onAction={() => start({ place: "cloud" })}
             />
           )}
-          {!fork && place !== "orca" && (
-            <Action title="Start in Orca" icon={Icon.AppWindow} onAction={() => start({ place: "orca" })} />
-          )}
-          {!fork && place !== "terminal" && (
+          {local && place !== "orca" && orcaBin() && (
             <Action
-              title={`Start in ${placeTitle("terminal")}`}
+              title="Start in Orca"
+              icon={Icon.AppWindow}
+              shortcut={place === "terminal" ? { modifiers: ["cmd"], key: "t" } : undefined}
+              onAction={() => start({ place: "orca" })}
+            />
+          )}
+          {local && place !== "terminal" && (
+            <Action
+              title={`Start in ${placeName("terminal", launcher)}`}
               icon={Icon.Terminal}
               shortcut={{ modifiers: ["cmd"], key: "t" }}
               onAction={() => start({ place: "terminal" })}
@@ -292,27 +360,79 @@ export function StartWork(props: { quickStart?: QuickStart }) {
               onAction={() => start({ readFirst: false, message: "" })}
             />
           )}
-          <ActionPanel.Submenu title="Start with Another Launcher" icon={Icon.Switch}>
-            {L.launchers
-              .filter((l) => !isDesktop(l) && l.id !== launcher.id)
-              .map((l) => (
-                <Action key={l.id} title={l.title} onAction={() => start({}, l)} />
+        </ActionPanel.Section>
+        <ActionPanel.Section title={launcher.title}>
+          {!desktop && (
+            <ActionPanel.Submenu title="Always Open In" icon={Icon.Pin}>
+              {(["orca", "terminal", "cloud"] as const).map((p) => (
+                <Action
+                  key={p}
+                  title={p === "terminal" ? terminalLabel(terminal) : placeName(p, launcher)}
+                  icon={launcherPlace(launcher) === p ? Icon.Checkmark : undefined}
+                  onAction={() => alwaysOpenIn(p)}
+                />
               ))}
-          </ActionPanel.Submenu>
+            </ActionPanel.Submenu>
+          )}
+          {launcher.id !== L.defaultLauncher?.id && (
+            <Action
+              title="Make This the Default Launcher"
+              icon={Icon.Star}
+              shortcut={{ modifiers: ["cmd"], key: "d" }}
+              onAction={async () => {
+                await L.setDefault(launcher);
+                await showToast({ title: `${launcher.title} is now the default` });
+              }}
+            />
+          )}
+          <Action
+            title="Edit Launchers…"
+            icon={Icon.Pencil}
+            shortcut={Keyboard.Shortcut.Common.Edit}
+            onAction={editLaunchers}
+          />
         </ActionPanel.Section>
         <ActionPanel.Section>
           {row.url && <Action.OpenInBrowser url={row.url} shortcut={Keyboard.Shortcut.Common.Open} />}
           <Action.Push
-            title="Edit This Quick Start"
-            icon={Icon.Pencil}
-            shortcut={Keyboard.Shortcut.Common.Edit}
-            target={<QuickStartForm initial={q} editId={q.id} onSaved={Q.reload} />}
+            title="Save as Quick Start…"
+            icon={Icon.Rocket}
+            shortcut={Keyboard.Shortcut.Common.Save}
+            target={
+              <QuickStartForm
+                initial={{
+                  title: `New ${basename(dir)} Session`,
+                  folder: dir,
+                  launcher: launcher.id,
+                  permission: desktop ? undefined : mode,
+                  issues: q?.issues,
+                }}
+                onSaved={Q.reload}
+              />
+            }
           />
+          {q && (
+            <Action.Push
+              title="Edit Its Quick Start"
+              icon={Icon.Pencil}
+              target={<QuickStartForm initial={q} editId={q.id} onSaved={Q.reload} />}
+            />
+          )}
+          {row.item.kind === "folder" && (
+            <Action.CopyToClipboard
+              title={desktop ? "Copy Link" : "Copy Command"}
+              content={
+                desktop ? desktopLink(launcher, dir) : `cd ${shellQuote(dir)} && ${buildCommand(launcher, mode)}`
+              }
+              shortcut={Keyboard.Shortcut.Common.Copy}
+            />
+          )}
           <Action
             title="Reload"
             icon={Icon.ArrowClockwise}
             shortcut={Keyboard.Shortcut.Common.Refresh}
             onAction={() => {
+              L.reload();
               repo.revalidate();
               prs.revalidate();
               issues.revalidate();
@@ -331,32 +451,25 @@ export function StartWork(props: { quickStart?: QuickStart }) {
       selectedItemId={firstRow}
       searchText={text}
       onSearchTextChange={setText}
-      navigationTitle={q ? `Start Work: ${q.title}` : "Start Work"}
+      navigationTitle={`${quickStart?.title ?? "New AI Session"}: ${short(dir)}`}
       searchBarPlaceholder="Enter to start, or type a name, pull request, issue or branch"
       searchBarAccessory={
-        props.quickStart || Q.quickStarts.length < 2 ? undefined : (
-          <List.Dropdown tooltip="Project" storeValue onChange={setPicked}>
-            {Q.quickStarts.map((x) => (
-              <List.Dropdown.Item key={x.id} value={x.id} title={short(fullPath(x.folder))} keywords={[x.title]} />
-            ))}
-          </List.Dropdown>
-        )
+        <List.Dropdown
+          tooltip="Launcher (⌘P)"
+          value={launcher.id}
+          onChange={(id) => id !== launcher.id && setPicked(id)}
+        >
+          {groups.map((g) => (
+            <List.Dropdown.Section key={g.title} title={g.title}>
+              {g.items.map((l) => (
+                <List.Dropdown.Item key={l.id} value={l.id} title={l.title} />
+              ))}
+            </List.Dropdown.Section>
+          ))}
+        </List.Dropdown>
       }
     >
-      {!q && (
-        <List.EmptyView
-          icon={Icon.Rocket}
-          title="No Projects Yet"
-          description="Press Enter to make a Quick Start: a folder and how to start in it."
-          actions={
-            <ActionPanel>
-              <Action.Push title="New Quick Start" icon={Icon.Plus} target={<QuickStartForm onSaved={Q.reload} />} />
-            </ActionPanel>
-          }
-        />
-      )}
-      {q &&
-        ready &&
+      {ready &&
         sections.map((s) => (
           <List.Section key={s.title} title={s.title}>
             {s.rows.map((row) => (
@@ -372,6 +485,21 @@ export function StartWork(props: { quickStart?: QuickStart }) {
             ))}
           </List.Section>
         ))}
+      {ready && L.problems.length > 0 && (
+        <List.Section title="Launchers File">
+          <List.Item
+            icon={{ source: Icon.Warning, tintColor: Color.Orange }}
+            title="Some launchers couldn't be read"
+            subtitle={L.problems.join(" ")}
+            actions={
+              <ActionPanel>
+                <Action title="Edit Launchers…" icon={Icon.Pencil} onAction={editLaunchers} />
+                <Action title="Reload Launchers" icon={Icon.ArrowClockwise} onAction={L.reload} />
+              </ActionPanel>
+            }
+          />
+        </List.Section>
+      )}
     </List>
   );
 }
