@@ -36,7 +36,11 @@ export interface RepoInfo {
   changed: number; // uncommitted files in the main checkout
 }
 
-export function run(bin: string, args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+export function run(
+  bin: string,
+  args: string[],
+  opts: { cwd?: string; timeoutMs?: number; env?: Record<string, string> } = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       bin,
@@ -44,7 +48,7 @@ export function run(bin: string, args: string[], opts: { cwd?: string; timeoutMs
       {
         cwd: opts.cwd,
         // Never let git wait for a password nobody can type.
-        env: { ...childEnv(), GIT_TERMINAL_PROMPT: "0" },
+        env: { ...childEnv(), GIT_TERMINAL_PROMPT: "0", ...opts.env },
         timeout: opts.timeoutMs ?? 30_000,
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
@@ -54,7 +58,8 @@ export function run(bin: string, args: string[], opts: { cwd?: string; timeoutMs
   });
 }
 
-const git = (cwd: string, args: string[], timeoutMs?: number) => run("git", args, { cwd, timeoutMs });
+// For looking only. Git downloads objects a repo says are missing, with commands from its settings.
+const git = (cwd: string, args: string[]) => run("git", args, { cwd, env: { GIT_NO_LAZY_FETCH: "1" } });
 const quiet = (p: Promise<string>) => p.then((s) => s.trim()).catch(() => "");
 
 export const realPath = (p: string) => {
@@ -153,7 +158,7 @@ export function parseWorktrees(porcelain: string): Worktree[] {
 }
 
 export function githubName(remote: string): string | undefined {
-  return remote.trim().match(/github\.com[:/]+([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/)?.[1];
+  return remote.trim().match(/github\.com[:/]+([A-Za-z0-9][\w-]*\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
 }
 
 // Workspaces that agents make for themselves. Not something to start from.
@@ -161,27 +166,37 @@ export const isAgentWorktree = (w: Worktree) => w.path.includes("/.claude/worktr
 
 // origin/HEAD is missing in repos that were pushed instead of cloned. Then ask origin.
 // The branch that happens to be checked out is the last resort, not the answer.
-// Looking at a folder must not run its code. A repo's own settings can name commands that git runs
-// for status or ls-remote. A clone never brings those along, a downloaded folder with a .git can.
-const RUNS_COMMANDS =
-  "^(core\\.(fsmonitor|sshcommand|gitproxy|askpass)|filter\\.|credential\\.|protocol\\.|extensions\\.partialclone|remote\\..*\\.(uploadpack|vcs|promisor))";
+// Looking at a folder must not run its code, and `git status` can: a repo's own settings may name
+// commands for it. A clone never brings those along, a downloaded folder with a .git can. So status
+// only runs when every setting of the repo is one of these. In doubt, or on an error, it doesn't.
+const HARMLESS = [
+  /^core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol)$/,
+  /^core\.hookspath$/, // STATUS turns hooks off
+  /^remote\..*\.(url|pushurl|fetch|gh-resolved)$/,
+  /^(branch|user|push|pull)\./,
+  /^extensions\.worktreeconfig$/,
+];
 
-async function runsNoCommands(root: string): Promise<boolean> {
-  const found = await quiet(
-    git(root, ["config", "--show-scope", "--includes", "--name-only", "--get-regexp", RUNS_COMMANDS]),
-  );
-  return !/^(local|worktree)\s/m.test(found);
+export async function harmlessSettings(root: string): Promise<boolean> {
+  try {
+    const out = await git(root, ["config", "--show-scope", "--includes", "--name-only", "--list"]);
+    const own = out.split("\n").filter((l) => /^(local|worktree)\t/.test(l));
+    return own.length > 0 && own.every((l) => HARMLESS.some((h) => h.test(l.slice(l.indexOf("\t") + 1))));
+  } catch {
+    return false;
+  }
 }
 
 // No hooks, no index update, and no git inside submodules, which have settings of their own.
 const STATUS = ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "status"];
 
-async function defaultBranchOf(root: string, current: string, hasRemote: boolean): Promise<string> {
+async function defaultBranchOf(root: string, current: string, github?: string): Promise<string> {
   const known = await quiet(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]));
   if (known) return known.replace(/^origin\//, "");
-  if (hasRemote) {
-    const asked = await quiet(git(root, ["ls-remote", "--symref", "origin", "HEAD"], 8_000));
-    const name = asked.match(/^ref: refs\/heads\/(\S+)\s+HEAD/m)?.[1];
+  if (github) {
+    // Not `git ls-remote`: that follows the repo's settings, gh doesn't.
+    const args = ["repo", "view", github, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"];
+    const name = await quiet(run("gh", args, { timeoutMs: 8_000 }));
     if (name) return name;
   }
   for (const name of ["main", "master"])
@@ -197,20 +212,19 @@ export async function repoInfo(dir: string): Promise<RepoInfo | undefined> {
   const common = await quiet(git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]));
   if (!common || basename(common) !== ".git") return undefined;
   const root = dirname(common);
-  // If not, there is no count of uncommitted files and origin isn't asked for its default branch.
-  const safe = await runsNoCommands(root);
+  const canCount = await harmlessSettings(root);
   const [head, remote, trees, status, commit] = await Promise.all([
     quiet(git(root, ["branch", "--show-current"])),
     quiet(git(root, ["remote", "get-url", "origin"])),
     quiet(git(root, ["worktree", "list", "--porcelain"])),
-    safe ? quiet(git(root, [...STATUS, "--porcelain", "--ignore-submodules=dirty"])) : "",
+    canCount ? quiet(git(root, [...STATUS, "--porcelain", "--ignore-submodules=dirty"])) : "",
     quiet(git(root, ["rev-parse", "--verify", "HEAD"])),
   ]);
   if (!commit) return undefined;
   return {
     root,
     currentBranch: head,
-    defaultBranch: await defaultBranchOf(root, head, safe && remote !== ""),
+    defaultBranch: await defaultBranchOf(root, head, githubName(remote)),
     github: githubName(remote),
     // Git still lists a workspace whose folder was deleted by hand.
     worktrees: parseWorktrees(trees).filter((w) => existsSync(w.path)),

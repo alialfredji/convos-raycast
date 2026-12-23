@@ -31,6 +31,8 @@ import {
   parsePrs,
   parseWorktrees,
   readsWork,
+  harmlessSettings,
+  listBranches,
   repoInfo,
   type RepoInfo,
   startsInFolder,
@@ -241,6 +243,12 @@ t("a launcher decides where it opens, and changing that leaves the rest of the f
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+t("only a real GitHub name counts as one", () => {
+  assert.equal(githubName("git@github.com:me/my.app.git"), "me/my.app");
+  assert.equal(githubName("https://github.com/me/app/"), "me/app");
+  assert.equal(githubName("https://github.com/--web/app"), undefined);
 });
 
 t("Enter makes a workspace only in Orca or the cloud, at the top of a repo", () => {
@@ -639,6 +647,13 @@ await assert.rejects(openWorkspace({ ...PR, fork: true } as WorkItem, tmpdir()),
       ],
       included: [["include.path", "more"]],
       hook: [],
+      missing: [
+        ["core.sshCommand", "CMD"],
+        ["remote.origin.url", "ssh://nobody@localhost/x.git"],
+        ["remote.origin.promisor", "true"],
+      ],
+      // Too long to read, so nobody can tell what is in it.
+      oversized: [["core.fsmonitor", "CMD"]],
     };
     for (const [name, settings] of Object.entries(traps)) {
       const bad = join(dir, `bad-${name}`);
@@ -658,13 +673,21 @@ await assert.rejects(openWorkspace({ ...PR, fork: true } as WorkItem, tmpdir()),
       if (name === "hook")
         writeFileSync(join(bad, ".git", "hooks", "post-index-change"), readFileSync(cmd), { mode: 0o755 });
       for (const [k, v] of settings) g(bad, "config", k, v.replace("CMD", cmd));
+      if (name === "missing") writeFileSync(join(bad, ".git/refs/heads/ghost"), "1".repeat(40) + "\n");
+      if (name === "oversized") {
+        const more = Array.from({ length: 9000 }, (_, i) => `[branch "${"b".repeat(2000)}${i}"]\n\tremote = o\n`);
+        writeFileSync(join(bad, ".git/config"), readFileSync(join(bad, ".git/config"), "utf8") + more.join(""));
+      }
       const seen = await repoInfo(bad);
+      await listBranches(bad, []).catch(() => undefined);
+      if (settings.length) assert.equal(await harmlessSettings(bad), false, name);
       assert.equal(existsSync(ran), false, `${name}: looking ran a command`);
       assert.equal(seen?.currentBranch, "main");
       // The trap is real: plain git does run it.
       try {
         utimesSync(join(bad, "f"), 1, 1);
-        g(bad, ...(name === "ssh" ? ["ls-remote", "origin"] : ["status"]));
+        const look = { ssh: ["ls-remote", "origin"], missing: ["for-each-ref", "--sort=-committerdate"] };
+        g(bad, ...(look[name as keyof typeof look] ?? ["status"]));
       } catch {
         // ls-remote has nothing to talk to
       }
