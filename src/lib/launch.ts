@@ -1,21 +1,24 @@
 // Reopens a conversation where it started. Node only, no Raycast imports.
-import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { childEnv, resumeCommand } from "./convos.ts";
+import { resumeCommand } from "./convos.ts";
 import { appleScriptString, shellQuote, terminalLabel, warpTabConfig } from "./format.ts";
 import { buildCommand, desktopLink, isDesktop, terminalFor, type Launcher, type PermissionMode } from "./launchers.ts";
+import { openWorkspace, orcaBin, startInOrca } from "./orca.ts";
 import type { Convo, TerminalApp } from "./types";
-
-function run(bin: string, args: string[], timeoutMs = 30_000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(bin, args, { env: childEnv(), timeout: timeoutMs, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message).trim()));
-      else resolve(stdout);
-    });
-  });
-}
+import {
+  cloudLink,
+  cloudOnly,
+  firstMessage,
+  isPublic,
+  readsWork,
+  repoInfo,
+  repoOfUrl,
+  run,
+  type Place,
+  type WorkItem,
+} from "./work.ts";
 
 const openUrl = (target: string, app?: string) => run("/usr/bin/open", app ? ["-a", app, target] : [target]);
 
@@ -106,13 +109,13 @@ export async function openInDesktop(c: Convo): Promise<LaunchResult> {
 }
 
 async function resumeInOrca(c: Convo, terminal: TerminalApp, pref: string): Promise<LaunchResult> {
-  const orca = ["/usr/local/bin/orca", "/opt/homebrew/bin/orca", join(APPS.orca, "Contents/Resources/bin/orca")].find(
-    existsSync,
-  );
+  const orca = orcaBin();
   if (orca) {
     try {
       const cmd = await resumeShell(c, pref);
-      await run(orca, ["terminal", "create", "--worktree", `path:${folderOf(c)}`, "--command", cmd, "--focus"], 20_000);
+      await run(orca, ["terminal", "create", "--worktree", `path:${folderOf(c)}`, "--command", cmd, "--focus"], {
+        timeoutMs: 20_000,
+      });
       await openUrl(APPS.orca).catch(() => undefined);
       return { message: "Resuming in Orca" };
     } catch {
@@ -163,6 +166,44 @@ export async function startSession(
     return { message: `Opening ${l.title}` };
   }
   const app = terminalFor(l, terminal);
-  await runInTerminal(dir, buildCommand(l, mode, message), app, { file: "convos-new", name: "Convos new session" });
+  const command = buildCommand(l, mode, message);
+  await runInTerminal(dir, command, app, { file: "convos-new", name: "Convos new session" });
   return { message: `Starting ${l.title} in ${terminalLabel(app)}` };
+}
+
+export interface WorkRequest {
+  item: WorkItem;
+  dir: string;
+  place: Place;
+  launcher: Launcher; // a terminal launcher: the Claude app can't open a workspace
+  mode: PermissionMode;
+  message: string; // what the user typed, may be empty
+  readFirst: boolean; // pull requests and issues: read it and ask before doing anything
+  terminal: TerminalApp;
+}
+
+// New work: a workspace, pull request, issue, branch or the folder itself, in Orca,
+// a terminal tab or Claude Code in the cloud.
+export async function startWork(r: WorkRequest): Promise<LaunchResult> {
+  const message = firstMessage(r.item, r.message, r.readFirst);
+  if (r.place === "cloud" || cloudOnly(r.item)) {
+    const github = (await repoInfo(r.dir))?.github;
+    if (!github) throw new Error("The cloud needs a repo on GitHub.");
+    await openUrl(cloudLink(github, r.item, message));
+    return { message: "Press send to start it in the cloud" };
+  }
+  const url = r.item.kind === "pr" || r.item.kind === "issue" ? r.item.url : "";
+  const plan = readsWork(r.item, r.readFirst) && (await isPublic(repoOfUrl(url)));
+  const command = buildCommand(r.launcher, plan ? "plan" : r.mode, message);
+  const note = plan && r.mode !== "plan" ? ", in plan mode" : "";
+  if (r.place === "orca") return { message: await startInOrca(r.item, r.dir, command, r.message.trim() !== "") };
+  const app = terminalFor(r.launcher, r.terminal);
+  const config = { file: "convos-new", name: "Convos new session" };
+  if (r.item.kind === "folder") {
+    await runInTerminal(r.dir, command, app, config);
+    return { message: `Starting ${r.launcher.title} in ${terminalLabel(app)}` };
+  }
+  const w = await openWorkspace(r.item, r.dir);
+  await runInTerminal(w.path, command, app, config);
+  return { message: `Started ${w.name} in ${terminalLabel(app)}${note}` };
 }

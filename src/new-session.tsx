@@ -18,21 +18,12 @@ import { basename, join } from "node:path";
 import { useMemo, useState } from "react";
 import { listConvos } from "./lib/convos";
 import { expandHome, pathQuery, recentDirs, tildify } from "./lib/folders";
-import { shellQuote, terminalLabel, timeLabel, fullTime } from "./lib/format";
-import { appPath } from "./lib/launch";
-import {
-  PERMISSIONS,
-  buildCommand,
-  desktopLink,
-  isDesktop,
-  isPermissionMode,
-  terminalFor,
-  type Launcher,
-  type PermissionMode,
-} from "./lib/launchers";
+import { timeLabel, fullTime } from "./lib/format";
 import { prefs } from "./lib/prefs";
-import { QuickStartForm, QuickStartLaunch } from "./components/quick-start";
-import { editLaunchers, useLaunchers } from "./components/use-launchers";
+import { QuickStartLaunch } from "./components/quick-start";
+import { fullPath, useQuickStarts } from "./components/quick-start-form";
+import { StartWork, launchNow, placeOf } from "./components/start-work";
+import { useLaunchers } from "./components/use-launchers";
 
 const HOME = homedir();
 const isDir = (p: string) => {
@@ -55,174 +46,6 @@ function makeFolder(dir: string): boolean {
   }
 }
 
-// ── step 2: how to start ────────────────────────────────────────────────────
-function LauncherList(props: { dir: string }) {
-  const { dir } = props;
-  const { terminal, defaultPermission } = prefs();
-  const L = useLaunchers();
-  const [message, setMessage] = useState("");
-  const [mode, setMode] = useState<PermissionMode>(defaultPermission);
-  const preselect = (L.lastFor(dir) ?? L.defaultLauncher)?.id;
-
-  const sections: { title: string; items: Launcher[] }[] = [];
-  for (const l of L.launchers) {
-    const title = isDesktop(l) ? "Claude App" : terminalLabel(terminalFor(l, terminal));
-    const sec = sections.find((s) => s.title === title) ?? sections[sections.push({ title, items: [] }) - 1];
-    sec.items.push(l);
-  }
-
-  const commandFor = (l: Launcher) =>
-    isDesktop(l) ? desktopLink(l, dir, message) : `cd ${shellQuote(dir)} && ${buildCommand(l, mode, message)}`;
-
-  const detail = (l: Launcher) => {
-    const where = short(dir);
-    if (isDesktop(l)) {
-      return [
-        `### ${l.title}`,
-        l.in === "desktop-chat" ? "Opens a new chat in the Claude app." : `Opens the Claude app in \`${where}\`.`,
-        "```\n" + desktopLink(l, dir, message) + "\n```",
-        "_Permissions are set in the Claude app, so the menu above doesn't apply here._",
-      ].join("\n\n");
-    }
-    const app = terminalLabel(terminalFor(l, terminal));
-    return [
-      `### ${l.title}`,
-      `Opens a new ${app} tab and runs:`,
-      "```sh\ncd " + where + "\n" + buildCommand(l, mode, message) + "\n```",
-      message.trim() ? "" : "_Type a first message in the search bar to send it right away._",
-    ].join("\n\n");
-  };
-
-  const permTitle = PERMISSIONS.find((p) => p.value === mode)?.title ?? mode;
-
-  return (
-    <List
-      isLoading={L.isLoading}
-      isShowingDetail
-      filtering={false}
-      searchText={message}
-      onSearchTextChange={setMessage}
-      selectedItemId={L.isLoading ? undefined : preselect}
-      navigationTitle={`New AI Session · ${short(dir)}`}
-      searchBarPlaceholder="First message (optional), then Enter…"
-      searchBarAccessory={
-        <List.Dropdown tooltip="Permissions (⌘P)" value={mode} onChange={(v) => isPermissionMode(v) && setMode(v)}>
-          <List.Dropdown.Section title="Permissions">
-            {PERMISSIONS.map((p) => (
-              <List.Dropdown.Item
-                key={p.value}
-                value={p.value}
-                title={p.value === defaultPermission ? `${p.title} (Default)` : p.title}
-              />
-            ))}
-          </List.Dropdown.Section>
-        </List.Dropdown>
-      }
-    >
-      {L.problems.length > 0 && (
-        <List.Section title="Launchers File">
-          <List.Item
-            id="__problems"
-            icon={{ source: Icon.Warning, tintColor: Color.Orange }}
-            title="Some launchers couldn't be read"
-            detail={<List.Item.Detail markdown={L.problems.map((p) => `- ${p}`).join("\n")} />}
-            actions={
-              <ActionPanel>
-                <Action title="Edit Launchers…" icon={Icon.Pencil} onAction={editLaunchers} />
-                <Action title="Reload Launchers" icon={Icon.ArrowClockwise} onAction={L.reload} />
-              </ActionPanel>
-            }
-          />
-        </List.Section>
-      )}
-      {sections.map((sec) => (
-        <List.Section key={sec.title} title={sec.title}>
-          {sec.items.map((l) => {
-            const isDefault = l.id === L.defaultLauncher?.id;
-            const isLast = l.id === L.lastFor(dir)?.id;
-            return (
-              <List.Item
-                key={l.id}
-                id={l.id}
-                title={l.title}
-                icon={
-                  isDesktop(l)
-                    ? { fileIcon: appPath("claude") }
-                    : terminalFor(l, terminal) === "terminal"
-                      ? { fileIcon: "/System/Applications/Utilities/Terminal.app" }
-                      : { fileIcon: appPath(terminalFor(l, terminal) as "warp" | "iterm") }
-                }
-                accessories={[
-                  ...(isLast ? [{ tag: "Last Used Here" }] : []),
-                  ...(isDefault ? [{ icon: { source: Icon.Star, tintColor: Color.Yellow }, tooltip: "Default" }] : []),
-                ]}
-                detail={<List.Item.Detail markdown={detail(l)} />}
-                actions={
-                  <ActionPanel>
-                    <ActionPanel.Section>
-                      <Action
-                        title={isDesktop(l) ? `Open ${l.title}` : `Start · ${permTitle}`}
-                        icon={Icon.Play}
-                        onAction={() => L.start(l, dir, mode, message)}
-                      />
-                      {!isDefault && (
-                        <Action
-                          title="Make This the Default"
-                          icon={Icon.Star}
-                          shortcut={{ modifiers: ["cmd"], key: "d" }}
-                          onAction={async () => {
-                            await L.setDefault(l);
-                            await showToast({ title: `${l.title} is now the default` });
-                          }}
-                        />
-                      )}
-                      <Action.Push
-                        title="Save as Quick Start…"
-                        icon={Icon.Rocket}
-                        shortcut={Keyboard.Shortcut.Common.Save}
-                        target={
-                          <QuickStartForm
-                            initial={{
-                              title: `New ${basename(dir)} Session`,
-                              folder: dir,
-                              launcher: l.id,
-                              permission: isDesktop(l) ? undefined : mode,
-                              message: message.trim() || undefined,
-                            }}
-                          />
-                        }
-                      />
-                      <Action.CopyToClipboard
-                        title={isDesktop(l) ? "Copy Link" : "Copy Command"}
-                        content={commandFor(l)}
-                        shortcut={Keyboard.Shortcut.Common.Copy}
-                      />
-                    </ActionPanel.Section>
-                    <ActionPanel.Section>
-                      <Action
-                        title="Edit Launchers…"
-                        icon={Icon.Pencil}
-                        shortcut={Keyboard.Shortcut.Common.Edit}
-                        onAction={editLaunchers}
-                      />
-                      <Action
-                        title="Reload Launchers"
-                        icon={Icon.ArrowClockwise}
-                        shortcut={Keyboard.Shortcut.Common.Refresh}
-                        onAction={L.reload}
-                      />
-                    </ActionPanel.Section>
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
-        </List.Section>
-      ))}
-    </List>
-  );
-}
-
 // ── folder pickers ──────────────────────────────────────────────────────────
 function ChooseFolderForm() {
   const { push } = useNavigation();
@@ -236,7 +59,7 @@ function ChooseFolderForm() {
             icon={Icon.ArrowRight}
             onSubmit={(v: { folder: string[] }) => {
               const dir = v.folder?.[0];
-              if (dir && isDir(dir)) push(<LauncherList dir={dir} />);
+              if (dir && isDir(dir)) push(<StartWork dir={dir} />);
               else showToast({ style: Toast.Style.Failure, title: "Pick a folder first" });
             }}
           />
@@ -270,7 +93,7 @@ function NewFolderForm(props: { parent?: string }) {
               const parent = v.parent?.[0] ?? props.parent ?? HOME;
               if (!name || name.includes("/")) return setNameError("A folder name, without /");
               const dir = join(parent, name);
-              if (makeFolder(dir)) push(<LauncherList dir={dir} />);
+              if (makeFolder(dir)) push(<StartWork dir={dir} />);
             }}
           />
         </ActionPanel>
@@ -305,6 +128,7 @@ export default function Command(props: LaunchProps<{ launchContext?: { quickStar
 function PickFolder() {
   const { convosPath, defaultPermission } = prefs();
   const L = useLaunchers();
+  const Q = useQuickStarts();
   const { push } = useNavigation();
   const [text, setText] = useState("");
   const pinned = useLocalStorage<string[]>("pinned-folders", DEFAULT_PINNED);
@@ -354,7 +178,8 @@ function PickFolder() {
   const folderRow = (dir: string, kind: "pinned" | "recent" | "disk" | "start", extra?: { complete?: boolean }) => {
     const isPinned = pinnedDirs.includes(dir);
     const when = lastActive.get(dir);
-    const def = L.defaultLauncher;
+    const l = L.lastFor(dir) ?? L.defaultLauncher;
+    const saved = Q.quickStarts.find((q) => fullPath(q.folder) === dir);
     return (
       <List.Item
         key={`${kind}:${dir}`}
@@ -372,13 +197,15 @@ function PickFolder() {
         actions={
           <ActionPanel title={short(dir)}>
             <ActionPanel.Section>
-              <Action.Push title="Choose How to Start" icon={Icon.ArrowRight} target={<LauncherList dir={dir} />} />
-              {def && (
+              <Action.Push title="Choose What to Start" icon={Icon.ArrowRight} target={<StartWork dir={dir} />} />
+              {l && (
                 <Action
-                  title={`Start ${def.title} Now`}
+                  title={`Start ${l.title} Now`}
                   icon={Icon.Play}
                   shortcut={{ modifiers: ["cmd"], key: "return" }}
-                  onAction={() => L.start(def, dir, defaultPermission)}
+                  onAction={() =>
+                    launchNow(l, { dir, place: placeOf(l), mode: saved?.permission ?? defaultPermission })
+                  }
                 />
               )}
               {extra?.complete && (
@@ -426,7 +253,7 @@ function PickFolder() {
           <Action
             title="Create Folder and Continue"
             icon={Icon.NewFolder}
-            onAction={() => makeFolder(dir) && push(<LauncherList dir={dir} />)}
+            onAction={() => makeFolder(dir) && push(<StartWork dir={dir} />)}
           />
           {common()}
         </ActionPanel>

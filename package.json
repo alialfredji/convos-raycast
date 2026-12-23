@@ -57,7 +57,7 @@
       "name": "new-session",
       "title": "New AI Session",
       "subtitle": "Convos",
-      "description": "Pick a folder and start Claude there: in your terminal (claude, or your own commands) or in the Claude app.",
+      "description": "Pick a folder and what to work on: a new workspace, a pull request, an issue, a branch or the folder itself. Opens in Orca, your terminal, the Claude app or Claude Code in the cloud.",
       "mode": "view",
       "keywords": [
         "start",
@@ -66,7 +66,15 @@
         "icc",
         "cowork",
         "code",
-        "chat"
+        "chat",
+        "branch",
+        "cloud",
+        "issue",
+        "orca",
+        "pull request",
+        "session",
+        "workspace",
+        "worktree"
       ]
     },
     {
@@ -180,6 +188,15 @@
           "value": "sonnet"
         }
       ]
+    },
+    {
+      "name": "readFirst",
+      "title": "Pull Requests and Issues",
+      "label": "Read it first and ask me",
+      "description": "Claude reads the pull request or issue, tells you what it is about and asks what you need. It changes nothing before you answer.",
+      "type": "checkbox",
+      "required": false,
+      "default": true
     }
   ],
   "dependencies": {

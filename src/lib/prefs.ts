@@ -9,6 +9,7 @@ interface Prefs {
   convosPath?: string;
   defaultPermission?: string;
   finderModel?: string;
+  readFirst?: boolean;
 }
 
 export function prefs(): {
@@ -17,6 +18,7 @@ export function prefs(): {
   convosPath: string;
   defaultPermission: PermissionMode;
   finderModel: string;
+  readFirst: boolean;
 } {
   const p = getPreferenceValues<Prefs>();
   return {
@@ -25,5 +27,6 @@ export function prefs(): {
     convosPath: p.convosPath?.trim() ?? "",
     defaultPermission: isPermissionMode(p.defaultPermission) ? p.defaultPermission : "bypassPermissions",
     finderModel: p.finderModel === "sonnet" ? "sonnet" : "haiku",
+    readFirst: p.readFirst ?? true,
   };
 }

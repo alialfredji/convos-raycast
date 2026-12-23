@@ -3,6 +3,17 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isPermissionMode, slug, type PermissionMode } from "./launchers.ts";
+import { isPlace, type Place } from "./work.ts";
+
+// What launching it does. "workspace": a new one each time. "folder": the folder itself.
+// "list": shows pull requests, issues and branches to pick from.
+export type QuickStartOpens = "workspace" | "folder" | "list";
+export const OPENS: { value: QuickStartOpens; title: string }[] = [
+  { value: "workspace", title: "A New Workspace Each Time" },
+  { value: "folder", title: "The Folder Itself" },
+  { value: "list", title: "The List to Pick From" },
+];
+const isOpens = (v: unknown): v is QuickStartOpens => OPENS.some((o) => o.value === v);
 
 export interface QuickStart {
   id: string;
@@ -11,6 +22,9 @@ export interface QuickStart {
   launcher: string; // a launcher id from launchers.json
   permission?: PermissionMode; // empty = the Default Permissions preference
   message?: string; // first message, optional
+  place?: Place; // empty = the Open New Work In preference
+  opens?: QuickStartOpens; // empty = a new workspace, or the folder itself in a terminal
+  issues?: string; // where issues come from, e.g. "me/tickets label:app". Empty = its own repo
 }
 
 // Ships with one. Every entry, this one too, can be edited or deleted.
@@ -52,6 +66,9 @@ export function parseQuickStarts(json: string): { quickStarts: QuickStart[]; pro
       launcher: str("launcher"),
       permission: isPermissionMode(o.permission) ? o.permission : undefined,
       message: str("message") || undefined,
+      place: isPlace(o.place) ? o.place : undefined,
+      opens: isOpens(o.opens) ? o.opens : undefined,
+      issues: str("issues") || undefined,
     });
   });
   return { quickStarts, problems };
@@ -77,6 +94,9 @@ export function saveQuickStarts(file: string, list: QuickStart[]): void {
     const o: Record<string, string> = { id: q.id, title: q.title, folder: q.folder, launcher: q.launcher };
     if (q.permission) o.permission = q.permission;
     if (q.message?.trim()) o.message = q.message.trim();
+    if (q.place) o.place = q.place;
+    if (q.opens) o.opens = q.opens;
+    if (q.issues?.trim()) o.issues = q.issues.trim();
     return o;
   });
   // Write then rename, so a crash never leaves half a file.

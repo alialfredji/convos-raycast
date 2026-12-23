@@ -1,8 +1,7 @@
 import { Action, ActionPanel, Alert, Color, Icon, Keyboard, List, confirmAlert, showToast } from "@raycast/api";
 import { appPath } from "./lib/launch";
-import { PERMISSIONS, isDesktop, terminalFor } from "./lib/launchers";
+import { PERMISSIONS, isDesktop } from "./lib/launchers";
 import { prefs } from "./lib/prefs";
-import { terminalLabel } from "./lib/format";
 import {
   QuickStartForm,
   editQuickStartsFile,
@@ -11,13 +10,15 @@ import {
   quickStartLink,
   short,
   useQuickStarts,
-} from "./components/quick-start";
+} from "./components/quick-start-form";
+import { QuickStartLaunch } from "./components/quick-start";
+import { StartWork, placeName, placeOf } from "./components/start-work";
 import { useLaunchers } from "./components/use-launchers";
 
 export default function Command() {
   const Q = useQuickStarts();
   const L = useLaunchers();
-  const { terminal, defaultPermission } = prefs();
+  const { defaultPermission } = prefs();
 
   const newAction = (
     <Action.Push
@@ -68,7 +69,7 @@ export default function Command() {
           const dir = fullPath(q.folder);
           const missing = !isDir(dir);
           const mode = q.permission ?? defaultPermission;
-          const where = !l ? "" : isDesktop(l) ? "Claude app" : terminalLabel(terminalFor(l, terminal));
+          const where = !l ? "" : isDesktop(l) ? "Claude app" : placeName(placeOf(l, q), l);
           return (
             <List.Item
               key={q.id}
@@ -92,11 +93,13 @@ export default function Command() {
               actions={
                 <ActionPanel title={q.title}>
                   <ActionPanel.Section>
-                    {l && (
-                      <Action
-                        title="Start Now"
-                        icon={Icon.Play}
-                        onAction={() => L.start(l, dir, mode, q.message ?? "")}
+                    {l && <Action.Push title="Start Now" icon={Icon.Play} target={<QuickStartLaunch id={q.id} />} />}
+                    {l && !isDesktop(l) && !missing && (
+                      <Action.Push
+                        title="Start from PR, Issue or Branch…"
+                        icon={Icon.List}
+                        shortcut={{ modifiers: ["cmd"], key: "return" }}
+                        target={<StartWork dir={dir} quickStart={q} />}
                       />
                     )}
                     <Action.CreateQuicklink
