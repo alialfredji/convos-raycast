@@ -161,6 +161,21 @@ export const isAgentWorktree = (w: Worktree) => w.path.includes("/.claude/worktr
 
 // origin/HEAD is missing in repos that were pushed instead of cloned. Then ask origin.
 // The branch that happens to be checked out is the last resort, not the answer.
+// Looking at a folder must not run its code. A repo's own settings can name commands that git runs
+// for status or ls-remote. A clone never brings those along, a downloaded folder with a .git can.
+const RUNS_COMMANDS =
+  "^(core\\.(fsmonitor|sshcommand|gitproxy|askpass)|filter\\.|credential\\.|protocol\\.|extensions\\.partialclone|remote\\..*\\.(uploadpack|vcs|promisor))";
+
+async function runsNoCommands(root: string): Promise<boolean> {
+  const found = await quiet(
+    git(root, ["config", "--show-scope", "--includes", "--name-only", "--get-regexp", RUNS_COMMANDS]),
+  );
+  return !/^(local|worktree)\s/m.test(found);
+}
+
+// No hooks, no index update, and no git inside submodules, which have settings of their own.
+const STATUS = ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "status"];
+
 async function defaultBranchOf(root: string, current: string, hasRemote: boolean): Promise<string> {
   const known = await quiet(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]));
   if (known) return known.replace(/^origin\//, "");
@@ -182,18 +197,20 @@ export async function repoInfo(dir: string): Promise<RepoInfo | undefined> {
   const common = await quiet(git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]));
   if (!common || basename(common) !== ".git") return undefined;
   const root = dirname(common);
+  // If not, there is no count of uncommitted files and origin isn't asked for its default branch.
+  const safe = await runsNoCommands(root);
   const [head, remote, trees, status, commit] = await Promise.all([
     quiet(git(root, ["branch", "--show-current"])),
     quiet(git(root, ["remote", "get-url", "origin"])),
     quiet(git(root, ["worktree", "list", "--porcelain"])),
-    quiet(git(root, ["status", "--porcelain"])),
+    safe ? quiet(git(root, [...STATUS, "--porcelain", "--ignore-submodules=dirty"])) : "",
     quiet(git(root, ["rev-parse", "--verify", "HEAD"])),
   ]);
   if (!commit) return undefined;
   return {
     root,
     currentBranch: head,
-    defaultBranch: await defaultBranchOf(root, head, remote !== ""),
+    defaultBranch: await defaultBranchOf(root, head, safe && remote !== ""),
     github: githubName(remote),
     // Git still lists a workspace whose folder was deleted by hand.
     worktrees: parseWorktrees(trees).filter((w) => existsSync(w.path)),

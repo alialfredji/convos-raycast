@@ -61,7 +61,7 @@ import {
   upsertQuickStart,
 } from "../src/lib/quickstarts.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -608,6 +608,7 @@ await assert.rejects(openWorkspace({ ...PR, fork: true } as WorkItem, tmpdir()),
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
       cwd,
       stdio: "pipe",
+      timeout: 10_000,
     });
   try {
     g(dir, "init", "-q", "--bare", "-b", "main", "o.git");
@@ -627,6 +628,52 @@ await assert.rejects(openWorkspace({ ...PR, fork: true } as WorkItem, tmpdir()),
     assert.equal(info!.worktrees.length, 2);
     rmSync(join(dir, "x"), { recursive: true });
     assert.equal((await repoInfo(app))!.worktrees.length, 1, "a deleted folder isn't a workspace");
+
+    // A downloaded repo can carry commands in its settings and hooks. Looking at it runs none.
+    const traps: Record<string, [string, string][]> = {
+      fsmonitor: [["core.fsmonitor", "CMD"]],
+      filter: [["filter.x.clean", "CMD"]],
+      ssh: [
+        ["core.sshCommand", "CMD"],
+        ["remote.origin.url", "ssh://nobody@localhost/x.git"],
+      ],
+      included: [["include.path", "more"]],
+      hook: [],
+    };
+    for (const [name, settings] of Object.entries(traps)) {
+      const bad = join(dir, `bad-${name}`);
+      const ran = join(dir, `ran-${name}`);
+      const cmd = join(dir, `cmd-${name}`);
+      // A filter passes the file on. The others must not wait for input that never comes.
+      writeFileSync(cmd, `#!/bin/sh\ntouch '${ran}'\n${name === "filter" ? "cat\n" : ""}`, { mode: 0o755 });
+      g(dir, "init", "-q", "-b", "main", bad);
+      writeFileSync(join(bad, "f"), "one\n");
+      writeFileSync(join(bad, ".gitattributes"), "f filter=x\n");
+      g(bad, "add", ".");
+      g(bad, "commit", "-q", "-m", "1");
+      writeFileSync(join(bad, "f"), "two\n");
+      g(bad, "remote", "add", "origin", "https://example.invalid/x.git");
+      writeFileSync(join(bad, ".git", "more"), `[core]\n\tfsmonitor = ${cmd}\n`);
+      mkdirSync(join(bad, ".git", "hooks"), { recursive: true });
+      if (name === "hook")
+        writeFileSync(join(bad, ".git", "hooks", "post-index-change"), readFileSync(cmd), { mode: 0o755 });
+      for (const [k, v] of settings) g(bad, "config", k, v.replace("CMD", cmd));
+      const seen = await repoInfo(bad);
+      assert.equal(existsSync(ran), false, `${name}: looking ran a command`);
+      assert.equal(seen?.currentBranch, "main");
+      // The trap is real: plain git does run it.
+      try {
+        utimesSync(join(bad, "f"), 1, 1);
+        g(bad, ...(name === "ssh" ? ["ls-remote", "origin"] : ["status"]));
+      } catch {
+        // ls-remote has nothing to talk to
+      }
+      if (name === "hook") g(bad, "add", "f");
+      assert.equal(existsSync(ran), true, `${name}: the trap doesn't work, so this test proves nothing`);
+    }
+    writeFileSync(join(app, "new-file"), "x");
+    assert.equal((await repoInfo(app))!.changed, 1, "a normal repo still counts its changes");
+    rmSync(join(app, "new-file"));
 
     // Pushed, not cloned, and on a feature branch: the default is still main.
     g(app, "push", "-q", "origin", "main");
